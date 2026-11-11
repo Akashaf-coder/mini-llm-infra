@@ -21,6 +21,7 @@ from common import (  # noqa: E402
     dtype_label,
     measure_single,
     memory_snapshot,
+    suite_name,
 )
 from mini_llm_infra.kernels import build_attention_backend  # noqa: E402
 from mini_llm_infra.kernels.sdpa_attention import active_sdpa_backend  # noqa: E402
@@ -88,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
     }
     suite = BenchmarkSuite(
-        name="attention",
+        name=suite_name("attention", args),
         config=config,
         device=str(device),
         out_root=args.out_root,

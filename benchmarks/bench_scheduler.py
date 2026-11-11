@@ -19,7 +19,14 @@ from pathlib import Path
 
 import numpy as np
 
-from common import BenchmarkSuite, apply_dtype_arg, common_parser, configs_from_yaml, dtype_label  # noqa: E402
+from common import (  # noqa: E402
+    BenchmarkSuite,
+    apply_dtype_arg,
+    common_parser,
+    configs_from_yaml,
+    dtype_label,
+    suite_name,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -120,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         "device": str(device),
     }
     suite = BenchmarkSuite(
-        name="scheduler",
+        name=suite_name("scheduler", args),
         config=config,
         device=str(device),
         out_root=args.out_root,

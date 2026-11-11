@@ -26,6 +26,7 @@ from common import (  # noqa: E402
     common_parser,
     configs_from_yaml,
     dtype_label,
+    suite_name,
 )
 from mini_llm_infra.config import CacheConfig, SchedulerConfig  # noqa: E402
 from mini_llm_infra.engine import InferenceEngine  # noqa: E402
@@ -161,17 +162,6 @@ def main(argv: list[str] | None = None) -> int:
         hf_state = adapter.to_hf_state_dict(model)
 
     model.eval() if hasattr(model, "eval") else None
-    cache_config = CacheConfig(
-        block_size=16,
-        num_blocks=max(8, -(-(args.max_num_seqs * (args.prompt_len + args.output_len)) // 16) + 4),
-        dtype=dtype,
-        backend="paged",
-        device=str(device),
-    )
-    scheduler_config = SchedulerConfig(
-        max_num_seqs=args.max_num_seqs,
-        max_num_batched_tokens=max(256, 2 * args.prompt_len),
-    )
 
     config = {
         "experiment": "serving",
@@ -188,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
     }
     suite = BenchmarkSuite(
-        name="serving",
+        name=suite_name("serving", args),
         config=config,
         device=str(device),
         out_root=args.out_root,
@@ -216,6 +206,27 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if args.quick:
         workloads = workloads[:1]
+
+    # Size the pool and the token budget from the actual traces, not from --prompt-len:
+    # the mixed workload deliberately contains much longer prompts.
+    longest_prompt = max(max(request.prompt_len for request in workload.requests) for workload in workloads)
+    longest_output = max(
+        max(request.max_new_tokens for request in workload.requests) for workload in workloads
+    )
+    cache_config = CacheConfig(
+        block_size=16,
+        num_blocks=max(
+            8,
+            -(-(args.max_num_seqs * (longest_prompt + longest_output)) // 16) + 4,
+        ),
+        dtype=dtype,
+        backend="paged",
+        device=str(device),
+    )
+    scheduler_config = SchedulerConfig(
+        max_num_seqs=args.max_num_seqs,
+        max_num_batched_tokens=max(256, longest_prompt + 1),
+    )
 
     print(f"device={device} dtype={dtype} model={model_name}")
     print(f"{'workload':<10}{'impl':<18}{'req':>4}{'wall ms':>10}{'tok/s':>9}{'ttft ms':>9}{'e2e p95':>9}")

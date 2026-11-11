@@ -74,7 +74,51 @@ Key invariants (fully documented in [docs/architecture.md](docs/architecture.md)
 
 ## 4. Measured results
 
-<!-- RESULTS_TABLE -->
+All numbers below are Mac **CPU** (Apple M5, fp32, tiny model) unless stated. Medians
+of 3–5 repeats. Raw data: `results/2026-11-11/`. Full analysis:
+[docs/report.md](docs/report.md).
+
+**KV cache** (batch 1, `docs/experiments/kv-cache.md`):
+
+| prompt / output | no cache | contiguous cache | speedup | forward tokens per output token |
+|---|---|---|---|---|
+| 128 / 32 | 212 ms | **81 ms** | 2.6× | 143.5 → 5.0 |
+| 512 / 128 | 4 386 ms | **368 ms** | 11.9× | 575.5 → 5.0 |
+| 2048 / 128 | 32 912 ms | **521 ms** | **63.1×** | 2 112 → 17.0 |
+
+**Paged KV** (same 8 192-slot pool, `docs/experiments/paged-kv.md`):
+
+| policy | max concurrent requests | internal fragmentation |
+|---|---|---|
+| contiguous reservation (1024 slots/request) | 8 | 60–72% |
+| paged, block size 8 | **16** | **0.7%** |
+| paged, block size 64 | **16** | 8.0% |
+
+**Scheduling** (8 requests, all at t=0, `docs/experiments/scheduling.md`):
+
+| mode | concurrency | tok/s | TTFT P50 | E2E P95 |
+|---|---|---|---|---|
+| serial | 1 | 822 | 162 ms | 300 ms |
+| static | 4 | 1 758 | 45 ms | 146 ms |
+| continuous | 4 | **1 866** | **43 ms** | **137 ms** |
+
+**Attention kernels** (kernel-only, `docs/experiments/attention-backends.md`):
+SDPA is 1.4–2.7× faster than eager on CPU and 5.8–8.6× on MPS — except small prefill
+with wide heads, where eager wins (0.65 vs 0.74 ms). Prefill is compute-bound, decode
+is bandwidth-bound.
+
+**Serving vs Hugging Face** (identical weights, `docs/experiments/serving.md`):
+HF wins the uniform simultaneous workload (3 367 vs 2 219 tok/s); continuous batching
+wins the mixed-length workload (1 614 vs 1 451 tok/s, TTFT 17.5 vs 36.6 ms).
+
+**Parity**: Qwen2-0.5B logits match Hugging Face exactly — `max |Δlogit| = 0.0`
+(fp32, CPU); greedy tokens identical over 16 steps
+([docs/experiments/hf-parity.md](docs/experiments/hf-parity.md)).
+
+**Not measured**: CUDA numbers (no GPU was available for this run), the Triton kernel
+on real hardware, and fp16/BF16 behaviour. Those paths are implemented, tested by
+marker, and one script away — no CUDA speedup is claimed anywhere in this repository.
+
 
 ## 5. Reproduce
 

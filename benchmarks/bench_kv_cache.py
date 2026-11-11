@@ -30,6 +30,7 @@ from common import (  # noqa: E402
     dtype_label,
     measure_single,
     memory_snapshot,
+    suite_name,
 )
 from mini_llm_infra.cache import build_kv_cache  # noqa: E402
 from mini_llm_infra.config import CacheConfig  # noqa: E402
@@ -109,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         "config_file": str(args.config or DEFAULT_CONFIG),
     }
     suite = BenchmarkSuite(
-        name="kv_cache",
+        name=suite_name("kv_cache", args),
         config=config,
         device=str(device),
         out_root=args.out_root,

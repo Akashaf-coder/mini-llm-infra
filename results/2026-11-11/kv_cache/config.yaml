@@ -1,0 +1,38 @@
+experiment: kv_cache
+model:
+  vocab_size: 1024
+  hidden_size: 128
+  num_layers: 4
+  num_attention_heads: 8
+  num_kv_heads: 2
+  head_dim: 16
+  intermediate_size: 256
+  max_position_embeddings: 8192
+  rope_theta: 10000.0
+  rms_norm_eps: 1.0e-06
+  tie_word_embeddings: false
+  attention_bias: true
+  o_proj_bias: false
+  mlp_bias: false
+  hidden_act: silu
+dtype: float32
+attention_backend: eager
+backends:
+- none
+- contiguous
+- paged
+prompt_lens:
+- 128
+- 512
+- 1024
+- 2048
+output_lens:
+- 32
+- 128
+block_size: 16
+warmup: 3
+repeat: 3
+seed: 0
+device: cpu
+torch: 2.15.0
+config_file: /Users/menglinghuan/Documents/deepseek-harness/default-workspace/mini-llm-infra/configs/tiny.yaml

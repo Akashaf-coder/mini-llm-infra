@@ -40,9 +40,15 @@ def git_commit(cwd: str | Path | None = None) -> str | None:
 
 
 def git_dirty(cwd: str | Path | None = None) -> bool | None:
+    """Whether *tracked* files differ from the recorded commit.
+
+    Untracked files (new result directories, caches) are ignored on purpose: the
+    question a fingerprint must answer is "did the code differ from this commit?",
+    not "was the working directory empty?".
+    """
     try:
         out = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "--untracked-files=no"],
             cwd=str(cwd) if cwd else None,
             capture_output=True,
             text=True,

@@ -70,6 +70,23 @@ BASE_FIELDS = [
     "error",
 ]
 
+# Metrics aggregated into summary.csv (mean/median/p95/...). Extras that describe
+# the configuration rather than a measurement stay in raw.csv only.
+AGGREGATED_METRICS = (
+    "latency_ms",
+    "ttft_ms",
+    "tpot_ms",
+    "tokens_per_sec",
+    "peak_memory_bytes",
+    "forward_tokens_per_output",
+    "kv_bytes_theoretical",
+    "kv_bytes_allocated",
+    "internal_fragmentation",
+    "max_concurrency",
+    "scheduler_overhead_fraction",
+    "e2e_p95",
+)
+
 GROUP_FIELDS = [
     "model",
     "dtype",
@@ -360,7 +377,22 @@ def common_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--quick", action="store_true", help="reduced matrix for smoke runs")
     parser.add_argument("--no-write", action="store_true", help="do not create result files")
+    parser.add_argument(
+        "--experiment-name",
+        default=None,
+        help="override the result directory name (e.g. kv_cache_mps)",
+    )
     return parser
+
+
+def suite_name(base: str, args: argparse.Namespace) -> str:
+    """Result directory name: ``--experiment-name`` wins, otherwise the benchmark name.
+
+    MPS runs use this to stay in their own directory instead of colliding with the
+    CPU run of the same benchmark.
+    """
+    override = getattr(args, "experiment_name", None)
+    return override or base
 
 
 def apply_dtype_arg(default: torch.dtype, value: str | None) -> torch.dtype:

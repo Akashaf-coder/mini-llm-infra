@@ -22,7 +22,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from common import BenchmarkSuite, common_parser  # noqa: E402
+from common import BenchmarkSuite, common_parser, suite_name  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -210,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         "seed": args.seed,
     }
     suite = BenchmarkSuite(
-        name="paged_kv",
+        name=suite_name("paged_kv", args),
         config=config,
         device=args.device,
         out_root=args.out_root,

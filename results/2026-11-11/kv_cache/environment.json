@@ -1,0 +1,79 @@
+{
+  "config": {
+    "attention_backend": "eager",
+    "backends": [
+      "none",
+      "contiguous",
+      "paged"
+    ],
+    "block_size": 16,
+    "config_file": "/Users/menglinghuan/Documents/deepseek-harness/default-workspace/mini-llm-infra/configs/tiny.yaml",
+    "device": "cpu",
+    "dtype": "float32",
+    "experiment": "kv_cache",
+    "model": {
+      "attention_bias": true,
+      "head_dim": 16,
+      "hidden_act": "silu",
+      "hidden_size": 128,
+      "intermediate_size": 256,
+      "max_position_embeddings": 8192,
+      "mlp_bias": false,
+      "num_attention_heads": 8,
+      "num_kv_heads": 2,
+      "num_layers": 4,
+      "o_proj_bias": false,
+      "rms_norm_eps": 1e-06,
+      "rope_theta": 10000.0,
+      "tie_word_embeddings": false,
+      "vocab_size": 1024
+    },
+    "output_lens": [
+      32,
+      128
+    ],
+    "prompt_lens": [
+      128,
+      512,
+      1024,
+      2048
+    ],
+    "repeat": 3,
+    "seed": 0,
+    "torch": "2.15.0",
+    "warmup": 3
+  },
+  "cpu_count": 10,
+  "cuda_available": false,
+  "cuda_device_count": 0,
+  "cuda_version": null,
+  "cudnn_version": null,
+  "device": {
+    "cuda_available": false,
+    "device_index": null,
+    "device_name": "arm",
+    "device_type": "cpu",
+    "machine": "arm64",
+    "mps_available": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "python_version": "3.12.16",
+    "torch_version": "2.15.0"
+  },
+  "driver_version": null,
+  "env_vars": {},
+  "experiment": "kv_cache",
+  "git_commit": "0ff3f8bff601d37776cf35994bed0b260d56f7a8",
+  "git_dirty": false,
+  "hostname": "MengdeMacBook-Air.local",
+  "machine": "arm64",
+  "mps_available": true,
+  "os": "macOS-27.0.1-arm64-arm-64bit",
+  "os_release": "27.0.0",
+  "python_implementation": "CPython",
+  "python_version": "3.12.16",
+  "timestamp_utc": "2026-11-11T07:05:29.769194+00:00",
+  "torch_threads": 4,
+  "torch_version": "2.15.0",
+  "total_ram_bytes": 25769803776,
+  "triton_version": null
+}

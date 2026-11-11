@@ -244,7 +244,14 @@ def scheduling_matrix(
         fixed_workload(num_requests=8, prompt_len=128, output_len=32, vocab_size=vocab_size, seed=seed),
         fixed_workload(num_requests=4, prompt_len=2048, output_len=32, vocab_size=vocab_size, seed=seed),
         fixed_workload(num_requests=8, prompt_len=128, output_len=512, vocab_size=vocab_size, seed=seed),
-        mixed_workload(num_requests=8, short=(32, 64), long=(512, 1024), output_len=32, seed=seed),
+        mixed_workload(
+            num_requests=8,
+            short=(32, 64),
+            long=(512, 1024),
+            output_len=32,
+            vocab_size=vocab_size,
+            seed=seed,
+        ),
     ]
     names = ["short-in-short-out", "long-in-short-out", "short-in-long-out", "mixed"]
     for workload, name in zip(workloads, names, strict=True):

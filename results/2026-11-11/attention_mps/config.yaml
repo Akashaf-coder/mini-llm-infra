@@ -1,0 +1,31 @@
+experiment: attention
+device: mps
+dtype: float32
+backends:
+- eager
+- sdpa
+seq_lens:
+- 128
+- 512
+shapes:
+- label: mha-h4-d64
+  heads: 4
+  kv_heads: 4
+  head_dim: 64
+- label: gqa-h8-kv2-d64
+  heads: 8
+  kv_heads: 2
+  head_dim: 64
+- label: gqa-h8-kv1-d128
+  heads: 8
+  kv_heads: 1
+  head_dim: 128
+batch_size: 1
+warmup: 3
+repeat: 5
+sdpa_dispatch:
+  device: mps
+  dtype: float32
+  torch_version: 2.15.0
+  note: SDPA dispatches to the math or fused CPU/MPS kernel; no flash splitting
+seed: 0

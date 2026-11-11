@@ -1,0 +1,100 @@
+{
+  "config": {
+    "block_sizes": [
+      8,
+      16,
+      32,
+      64
+    ],
+    "capacity_tokens": 8192,
+    "device": "cpu",
+    "experiment": "paged_kv",
+    "max_num_seqs": 16,
+    "seed": 0,
+    "workloads": [
+      {
+        "name": "fixed",
+        "num_requests": 16,
+        "output_len_max": 32,
+        "output_len_min": 32,
+        "prompt_len_max": 256,
+        "prompt_len_mean": 256.0,
+        "prompt_len_min": 256,
+        "seed": 1,
+        "total_output_tokens": 512,
+        "total_prompt_tokens": 4096
+      },
+      {
+        "name": "uniform",
+        "num_requests": 16,
+        "output_len_max": 64,
+        "output_len_min": 19,
+        "prompt_len_max": 1023,
+        "prompt_len_mean": 514.6875,
+        "prompt_len_min": 34,
+        "seed": 2,
+        "total_output_tokens": 640,
+        "total_prompt_tokens": 8235
+      },
+      {
+        "name": "mixed",
+        "num_requests": 16,
+        "output_len_max": 32,
+        "output_len_min": 32,
+        "prompt_len_max": 988,
+        "prompt_len_mean": 422.3125,
+        "prompt_len_min": 38,
+        "seed": 3,
+        "total_output_tokens": 512,
+        "total_prompt_tokens": 6757
+      },
+      {
+        "burst_fraction": 0.7,
+        "name": "burst",
+        "num_requests": 16,
+        "output_len_max": 32,
+        "output_len_min": 32,
+        "prompt_len_max": 492,
+        "prompt_len_mean": 307.0,
+        "prompt_len_min": 113,
+        "seed": 4,
+        "total_output_tokens": 512,
+        "total_prompt_tokens": 4912,
+        "trickle_interval_ms": 50.0
+      }
+    ]
+  },
+  "cpu_count": 10,
+  "cuda_available": false,
+  "cuda_device_count": 0,
+  "cuda_version": null,
+  "cudnn_version": null,
+  "device": {
+    "cuda_available": false,
+    "device_index": null,
+    "device_name": "arm",
+    "device_type": "cpu",
+    "machine": "arm64",
+    "mps_available": true,
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "python_version": "3.12.16",
+    "torch_version": "2.15.0"
+  },
+  "driver_version": null,
+  "env_vars": {},
+  "experiment": "paged_kv",
+  "git_commit": "0ff3f8bff601d37776cf35994bed0b260d56f7a8",
+  "git_dirty": true,
+  "hostname": "MengdeMacBook-Air.local",
+  "machine": "arm64",
+  "mps_available": true,
+  "os": "macOS-27.0.1-arm64-arm-64bit",
+  "os_release": "27.0.0",
+  "python_implementation": "CPython",
+  "python_version": "3.12.16",
+  "timestamp_utc": "2026-11-11T07:09:29.649908+00:00",
+  "torch_threads": 4,
+  "torch_version": "2.15.0",
+  "total_ram_bytes": 25769803776,
+  "triton_version": null
+}
