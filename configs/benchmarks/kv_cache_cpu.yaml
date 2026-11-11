@@ -1,0 +1,7 @@
+benchmark: kv_cache
+args:
+  device: cpu
+  repeat: 10
+  warmup: 3
+  prompt-lens: 128,512,1024,2048
+  output-lens: 32,128,256

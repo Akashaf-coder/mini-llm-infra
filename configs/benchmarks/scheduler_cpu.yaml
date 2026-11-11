@@ -1,0 +1,5 @@
+benchmark: scheduler
+args:
+  device: cpu
+  modes: serial,static,continuous
+  concurrency: 1,2,4,8

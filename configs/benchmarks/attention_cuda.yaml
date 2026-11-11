@@ -1,0 +1,7 @@
+benchmark: attention
+args:
+  device: cuda
+  repeat: 30
+  warmup: 10
+  seq-lens: 128,512,1024,2048
+  backends: eager,sdpa,triton

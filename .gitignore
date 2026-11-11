@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.toolchain/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+# Experiment outputs: raw/summary/config/environment/notes ARE committed (they are
+# the evidence). Only logs and heavyweight traces stay local.
+results/**/*.log
+results/**/traces/
+
+# Models and caches are never committed
+models/
+.cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Profiler traces
+*.nsys-rep
+*.ncu-rep
+*.sqlite
+*.json.gz
+traces/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

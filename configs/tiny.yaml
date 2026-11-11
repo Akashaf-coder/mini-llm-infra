@@ -1,0 +1,33 @@
+name: tiny
+# Small random-weight model used for correctness tests and CPU/MPS benchmarks.
+# ~0.5M parameters, 4 layers, GQA (2 KV heads), so it exercises real code paths
+# without needing a GPU or downloaded weights.
+model:
+  vocab_size: 1024
+  hidden_size: 128
+  num_layers: 4
+  num_attention_heads: 8
+  num_kv_heads: 2
+  head_dim: 16
+  intermediate_size: 256
+  max_position_embeddings: 8192
+  rope_theta: 10000.0
+  rms_norm_eps: 1.0e-6
+  tie_word_embeddings: false
+  attention_bias: true
+  o_proj_bias: false
+  mlp_bias: false
+  hidden_act: silu
+
+cache:
+  block_size: 16
+  num_blocks: 512
+  dtype: float32
+  backend: paged
+  device: cpu
+  max_num_seqs: 8
+
+scheduler:
+  max_num_seqs: 8
+  max_num_batched_tokens: 4096
+  policy: fcfs

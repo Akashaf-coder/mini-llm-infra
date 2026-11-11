@@ -1,0 +1,327 @@
+"""Week-8 serving benchmark: this engine vs the Hugging Face static-batch baseline.
+
+Both paths run the *same weights* on the same device and decode greedily, so the
+comparison isolates the serving mechanism (continuous batching + paged KV) rather
+than the model:
+
+* ``mini-llm-infra``: ``InferenceEngine`` with continuous batching and a paged cache;
+* ``hf-transformers``: ``generate``-style greedy loop with the HF KV cache and a
+  left-padded static batch (the standard HF serving pattern).
+
+Reports throughput (output tokens/s, requests/s) and TTFT/TPOT/E2E percentiles.
+HF cannot report per-request TTFT for a static batch, so its TTFT is the prefill
+of the whole batch -- stated explicitly instead of being hidden.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from common import (  # noqa: E402
+    BenchmarkSuite,
+    apply_dtype_arg,
+    common_parser,
+    configs_from_yaml,
+    dtype_label,
+)
+from mini_llm_infra.config import CacheConfig, SchedulerConfig  # noqa: E402
+from mini_llm_infra.engine import InferenceEngine  # noqa: E402
+from mini_llm_infra.model.adapters.qwen2 import Qwen2Adapter, load_checkpoint  # noqa: E402
+from mini_llm_infra.model.transformer import CausalLMModel  # noqa: E402
+from mini_llm_infra.request import GenerateRequest, SamplingParams  # noqa: E402
+from mini_llm_infra.utils.device import resolve_device, synchronize  # noqa: E402
+from mini_llm_infra.utils.seed import set_seed  # noqa: E402
+from workloads import fixed_workload, mixed_workload  # noqa: E402
+
+
+def build_hf_model(model_config, adapter: Qwen2Adapter, device: str, dtype, weights):
+    """Build an HF Qwen2 model with the engine's weights (identical parameters)."""
+    from transformers import AutoModelForCausalLM, Qwen2Config  # noqa: PLC0415
+
+    hf_config = Qwen2Config(
+        vocab_size=model_config.vocab_size,
+        hidden_size=model_config.hidden_size,
+        intermediate_size=model_config.intermediate_size,
+        num_hidden_layers=model_config.num_layers,
+        num_attention_heads=model_config.num_attention_heads,
+        num_key_value_heads=model_config.num_kv_heads,
+        max_position_embeddings=model_config.max_position_embeddings,
+        rms_norm_eps=model_config.rms_norm_eps,
+        rope_theta=model_config.rope_theta,
+        tie_word_embeddings=model_config.tie_word_embeddings,
+        hidden_act=model_config.hidden_act,
+    )
+    model = AutoModelForCausalLM.from_config(hf_config, attn_implementation="eager")
+    state = weights
+    missing, unexpected = model.load_state_dict(state, strict=False)
+    if missing or unexpected:
+        raise RuntimeError(
+            f"HF baseline load mismatch: missing={list(missing)[:5]} unexpected={list(unexpected)[:5]}"
+        )
+    return model.to(device=device, dtype=dtype).eval()
+
+
+def run_ours(engine: InferenceEngine, workload, tokenizer=None) -> list:
+    engine.reset()
+    return engine.generate(
+        [
+            GenerateRequest(
+                prompt=request.prompt_token_ids,
+                sampling_params=SamplingParams(max_new_tokens=request.max_new_tokens),
+                request_id=f"req-{index}",
+            )
+            for index, request in enumerate(workload.requests)
+        ]
+    )
+
+
+@torch.inference_mode()
+def run_hf(hf_model, workload, *, device: str, pad_token_id: int = 0) -> dict[str, float]:
+    """Greedy static-batch generation with the HF KV cache."""
+    prompts = [request.prompt_token_ids for request in workload.requests]
+    max_new = max(request.max_new_tokens for request in workload.requests)
+    max_len = max(len(prompt) for prompt in prompts)
+    batch = len(prompts)
+
+    ids = torch.full((batch, max_len), pad_token_id, dtype=torch.long, device=device)
+    mask = torch.zeros((batch, max_len), dtype=torch.long, device=device)
+    for row, prompt in enumerate(prompts):
+        ids[row, max_len - len(prompt) :] = torch.tensor(prompt, dtype=torch.long, device=device)
+        mask[row, max_len - len(prompt) :] = 1
+
+    synchronize(device)
+    import time
+
+    started = time.perf_counter()
+    outputs = hf_model(input_ids=ids, attention_mask=mask, use_cache=True)
+    prefill_ms = (time.perf_counter() - started) * 1e3
+
+    logits = outputs.logits[:, -1]
+    past = outputs.past_key_values
+    generated: list[list[int]] = [[] for _ in range(batch)]
+    finished = [False] * batch
+    step_times: list[float] = []
+    input_ids = torch.argmax(logits, dim=-1, keepdim=True)
+
+    for _ in range(max_new):
+        if all(finished):
+            break
+        step_started = time.perf_counter()
+        outputs = hf_model(input_ids=input_ids, attention_mask=None, past_key_values=past, use_cache=True)
+        step_times.append((time.perf_counter() - step_started) * 1e3)
+        past = outputs.past_key_values
+        tokens = torch.argmax(outputs.logits[:, -1], dim=-1)
+        for row in range(batch):
+            if not finished[row]:
+                generated[row].append(int(tokens[row].item()))
+                if len(generated[row]) >= workload.requests[row].max_new_tokens:
+                    finished[row] = True
+        input_ids = tokens.unsqueeze(-1)
+
+    total_ms = (time.perf_counter() - started) * 1e3
+    total_tokens = sum(len(tokens) for tokens in generated)
+    return {
+        "prefill_ms": prefill_ms,
+        "total_ms": total_ms,
+        "total_tokens": float(total_tokens),
+        "throughput": total_tokens / (total_ms / 1e3) if total_ms > 0 else 0.0,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = common_parser("Serving: mini-llm-infra vs Hugging Face baseline")
+    parser.add_argument("--hf-path", default=None, help="local HF checkpoint dir (real weights)")
+    parser.add_argument("--num-requests", type=int, default=4)
+    parser.add_argument("--prompt-len", type=int, default=128)
+    parser.add_argument("--output-len", type=int, default=32)
+    parser.add_argument("--max-num-seqs", type=int, default=4)
+    parser.add_argument("--skip-hf", action="store_true")
+    args = parser.parse_args(argv)
+
+    set_seed(args.seed)
+    device = resolve_device(args.device)
+    dtype = apply_dtype_arg(torch.float32 if device.type != "cuda" else torch.float16, args.dtype)
+    adapter = Qwen2Adapter()
+
+    if args.hf_path:
+        model, adapter, tokenizer = load_checkpoint(args.hf_path, device=str(device), dtype=dtype)
+        model_config = model.config
+        model_name = Path(args.hf_path).name
+        hf_state = None
+    else:
+        model_config, _, _, raw = configs_from_yaml(
+            args.config or (Path(__file__).parents[1] / "configs" / "tiny.yaml")
+        )
+        model = CausalLMModel(model_config, attention_backend="eager", device=device, dtype=dtype)
+        tokenizer = None
+        model_name = raw.get("name", "tiny")
+        hf_state = adapter.to_hf_state_dict(model)
+
+    model.eval() if hasattr(model, "eval") else None
+    cache_config = CacheConfig(
+        block_size=16,
+        num_blocks=max(8, -(-(args.max_num_seqs * (args.prompt_len + args.output_len)) // 16) + 4),
+        dtype=dtype,
+        backend="paged",
+        device=str(device),
+    )
+    scheduler_config = SchedulerConfig(
+        max_num_seqs=args.max_num_seqs,
+        max_num_batched_tokens=max(256, 2 * args.prompt_len),
+    )
+
+    config = {
+        "experiment": "serving",
+        "model": model_config.to_dict(),
+        "model_name": model_name,
+        "dtype": dtype_label(dtype),
+        "device": str(device),
+        "num_requests": args.num_requests,
+        "prompt_len": args.prompt_len,
+        "output_len": args.output_len,
+        "max_num_seqs": args.max_num_seqs,
+        "block_size": 16,
+        "hf_path": args.hf_path,
+        "seed": args.seed,
+    }
+    suite = BenchmarkSuite(
+        name="serving",
+        config=config,
+        device=str(device),
+        out_root=args.out_root,
+        model_name=model_name,
+        dtype=dtype_label(dtype),
+        persist=not args.no_write,
+    )
+
+    workloads = [
+        fixed_workload(
+            num_requests=args.num_requests,
+            prompt_len=args.prompt_len,
+            output_len=args.output_len,
+            vocab_size=model_config.vocab_size,
+            seed=args.seed,
+        ),
+        mixed_workload(
+            num_requests=args.num_requests,
+            short=(32, 64),
+            long=(256, min(512, model_config.max_position_embeddings - 64)),
+            output_len=args.output_len,
+            vocab_size=model_config.vocab_size,
+            seed=args.seed + 1,
+        ),
+    ]
+    if args.quick:
+        workloads = workloads[:1]
+
+    print(f"device={device} dtype={dtype} model={model_name}")
+    print(f"{'workload':<10}{'impl':<18}{'req':>4}{'wall ms':>10}{'tok/s':>9}{'ttft ms':>9}{'e2e p95':>9}")
+
+    for workload in workloads:
+        engine = InferenceEngine.from_config(
+            model_config,
+            cache_config,
+            scheduler_config,
+            model=model,
+            tokenizer=tokenizer,
+            batching_mode="continuous",
+        )
+        outputs = run_ours(engine, workload, tokenizer)
+        wall_ms = max((out.metrics.e2e_ms or 0.0) for out in outputs)
+        tokens = sum(len(out.output_token_ids) for out in outputs)
+        ttfts = [out.metrics.ttft_ms for out in outputs if out.metrics.ttft_ms is not None]
+        e2es = [out.metrics.e2e_ms for out in outputs if out.metrics.e2e_ms is not None]
+        suite.record(
+            phase="serving",
+            backend="mini-llm-infra",
+            label=f"{workload.name}-ours",
+            batch_size=workload.requests[0].prompt_len and len(workload.requests),
+            concurrency=args.max_num_seqs,
+            prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
+            output_len=args.output_len,
+            latency_ms=wall_ms,
+            tokens_per_sec=tokens / (wall_ms / 1e3) if wall_ms else None,
+            ttft_ms=float(np.median(ttfts)) if ttfts else None,
+            tpot_ms=float(np.median([o.metrics.tpot_ms for o in outputs if o.metrics.tpot_ms]))
+            if any(o.metrics.tpot_ms for o in outputs)
+            else None,
+            e2e_p95=float(np.percentile(e2es, 95)) if e2es else None,
+            requests_per_sec=len(outputs) / (wall_ms / 1e3) if wall_ms else None,
+            steps=engine.stats.steps,
+            scheduler_overhead_fraction=engine.stats.scheduler_ms
+            / max(1e-9, engine.stats.scheduler_ms + engine.stats.prefill_ms + engine.stats.decode_ms),
+            num_requests=len(outputs),
+        )
+        print(
+            f"{workload.name:<10}{'mini-llm-infra':<18}{len(outputs):>4}{wall_ms:>10.1f}"
+            f"{tokens / (wall_ms / 1e3):>9.1f}"
+            f"{(np.median(ttfts) if ttfts else 0):>9.1f}{(np.percentile(e2es, 95) if e2es else 0):>9.1f}"
+        )
+
+        if args.skip_hf:
+            continue
+        try:
+            hf_model = build_hf_model(model_config, adapter, str(device), dtype, weights=hf_state)
+        except Exception as exc:  # pragma: no cover - HF API drift
+            print(f"  HF baseline unavailable: {exc}")
+            suite.record_failure(
+                str(exc), phase="serving", backend="hf-transformers", label=f"{workload.name}-hf"
+            )
+            continue
+        result = run_hf(hf_model, workload, device=str(device))
+        suite.record(
+            phase="serving",
+            backend="hf-transformers",
+            label=f"{workload.name}-hf",
+            batch_size=len(workload.requests),
+            concurrency=len(workload.requests),
+            prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
+            output_len=args.output_len,
+            latency_ms=result["total_ms"],
+            tokens_per_sec=result["throughput"],
+            ttft_ms=result["prefill_ms"],
+            requests_per_sec=len(workload.requests) / (result["total_ms"] / 1e3),
+            num_requests=len(workload.requests),
+        )
+        print(
+            f"{workload.name:<10}{'hf-transformers':<18}{len(workload.requests):>4}"
+            f"{result['total_ms']:>10.1f}{result['throughput']:>9.1f}"
+            f"{result['prefill_ms']:>9.1f}{result['total_ms']:>9.1f}"
+        )
+
+    notes = f"""# Serving comparison: mini-llm-infra vs Hugging Face
+
+## Question
+With identical weights, dtype and device, how does continuous batching with a paged
+KV cache compare with an HF static batch using the HF KV cache?
+
+## Method
+Model `{model_name}` ({model_config.num_layers} layers, {model_config.hidden_size}
+hidden, GQA {model_config.num_attention_heads}/{model_config.num_kv_heads}),
+dtype {dtype_label(dtype)}, device `{device}`. Greedy decoding. Workloads:
+{[(w.name, len(w)) for w in workloads]}. HF uses a left-padded static batch and
+`use_cache=True`.
+
+## Limitations
+- HF's TTFT is the prefill of the whole batch; per-request TTFT is not exposed by
+  that API, so it is labelled as batch prefill rather than request TTFT.
+- HF batching pads to the longest prompt; our engine pads per prefill batch too, so
+  both waste work, but not necessarily equally (`padding_waste_tokens` in summary).
+- No torch.compile, no quantization, no CUDA graphs on either side.
+- CPU/MPS numbers are dominated by host overhead for small models.
+
+## Conclusion
+Read summary.csv: compare `tokens_per_sec` and `ttft_ms` per workload. A smaller
+engine is not automatically faster; what is claimed is the *mechanism*, measured.
+"""
+    directory = suite.finalize(notes)
+    if directory:
+        print(f"\nwrote {directory}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

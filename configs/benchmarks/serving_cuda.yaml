@@ -1,0 +1,7 @@
+benchmark: serving
+args:
+  device: cuda
+  num-requests: 8
+  prompt-len: 512
+  output-len: 128
+  max-num-seqs: 8

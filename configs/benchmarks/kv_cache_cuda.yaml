@@ -1,0 +1,8 @@
+benchmark: kv_cache
+args:
+  device: cuda
+  repeat: 30
+  warmup: 10
+  prompt-lens: 128,512,1024,2048
+  output-lens: 32,128,256
+  attention-backend: sdpa

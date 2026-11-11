@@ -1,0 +1,328 @@
+"""FCFS continuous batching scheduler.
+
+Three modes share one implementation so the comparison in week 4 changes exactly
+one thing -- admission policy:
+
+* ``serial``     -- at most one request in flight; the queue is strictly FIFO.
+* ``static``     -- a batch is admitted once and holds its slots until *every*
+                    member finishes (classic static batching; long requests block
+                    the batch, short ones leave holes).
+* ``continuous`` -- decode slots are refilled from the waiting queue every step.
+
+Budgets checked on every step: ``max_num_seqs`` (sequences), ``max_num_batched_tokens``
+(tokens) and physical KV blocks.  No preemption in version 1: a request that
+cannot grow waits (and is counted in ``starved_steps``) instead of being evicted.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections import deque
+
+import torch
+
+from mini_llm_infra.cache.allocator import BlockAllocator
+from mini_llm_infra.cache.block_table import BlockTable
+from mini_llm_infra.config import CacheConfig, SchedulerConfig
+from mini_llm_infra.request import Request, RequestStatus
+from mini_llm_infra.scheduler.base import (
+    BaseScheduler,
+    BatchingMode,
+    BatchPlan,
+    SchedulerOutput,
+)
+from mini_llm_infra.utils.logging import get_logger
+
+logger = get_logger("scheduler")
+
+
+class ContinuousScheduler(BaseScheduler):
+    """FCFS scheduler with serial / static / continuous admission modes.
+
+    Args:
+        config: sequence and token budgets.
+        cache_config: used for block geometry and the contiguous reservation size.
+        allocator: shared physical block pool (owned by the engine).
+        mode: admission strategy, see module docstring.
+        max_stalled_steps: fail a request that cannot grow for this many steps,
+            so a full pool produces a clear error instead of a hang.
+        device: device for emitted slot/table tensors.
+    """
+
+    def __init__(
+        self,
+        config: SchedulerConfig,
+        cache_config: CacheConfig,
+        allocator: BlockAllocator,
+        *,
+        mode: BatchingMode = "continuous",
+        max_stalled_steps: int = 512,
+        device: torch.device | str = "cpu",
+    ) -> None:
+        if mode not in ("serial", "static", "continuous"):
+            raise ValueError(f"unknown batching mode {mode!r}")
+        if max_stalled_steps <= 0:
+            raise ValueError("max_stalled_steps must be positive")
+        self.config = config
+        self.cache_config = cache_config
+        self.allocator = allocator
+        self.mode = mode
+        self.max_stalled_steps = max_stalled_steps
+        self.device = torch.device(device)
+        self.waiting: deque[Request] = deque()
+        self.running: list[Request] = []
+        self.step_index = 0
+        # Experiment counters; exported in every SchedulerOutput.
+        self.stats: dict[str, int] = {
+            "admissions": 0,
+            "admission_blocked_blocks": 0,
+            "admission_blocked_budget": 0,
+            "admission_blocked_seqs": 0,
+            "starved_steps": 0,
+            "decode_steps": 0,
+            "prefill_steps": 0,
+            "preemptions": 0,
+        }
+        self._stalled_this_step = 0
+        self._reserve_tokens = cache_config.max_seq_len if cache_config.backend == "contiguous" else None
+        self._max_blocks = (
+            math.ceil(self._reserve_tokens / cache_config.block_size)
+            if self._reserve_tokens is not None
+            else cache_config.num_blocks
+        )
+
+    # -- queue management -------------------------------------------------
+    def add_request(self, request: Request) -> None:
+        if request.status != RequestStatus.WAITING:
+            raise ValueError(
+                f"request {request.request_id!r} must be WAITING to be scheduled, got {request.status.value}"
+            )
+        self.waiting.append(request)
+
+    @property
+    def num_waiting(self) -> int:
+        return len(self.waiting)
+
+    @property
+    def num_running(self) -> int:
+        return len(self.running)
+
+    @property
+    def num_free_blocks(self) -> int:
+        return self.allocator.num_free_blocks
+
+    # -- scheduling -------------------------------------------------------
+    def schedule(self, now: float = 0.0) -> SchedulerOutput:  # noqa: ARG002 - clock is injected by the engine
+        started = time.perf_counter()
+        self.step_index += 1
+        budget = self.config.max_num_batched_tokens
+        decode_entries: list[tuple[Request, torch.Tensor]] = []
+        prefill_entries: list[tuple[Request, torch.Tensor]] = []
+
+        self._stalled_this_step = 0
+        budget = self._plan_decode(budget, decode_entries)
+        # A static batch is formed once and pinned; serial allows one request total.
+        can_admit = not (self.mode in ("serial", "static") and any(not r.is_finished for r in self.running))
+        budget = self._plan_prefill(budget, prefill_entries, can_admit=can_admit)
+
+        decode_plan = self._build_plan("decode", decode_entries) if decode_entries else None
+        prefill_plan = self._build_plan("prefill", prefill_entries) if prefill_entries else None
+        if decode_plan is not None:
+            self.stats["decode_steps"] += 1
+        if prefill_plan is not None:
+            self.stats["prefill_steps"] += 1
+
+        return SchedulerOutput(
+            step_index=self.step_index,
+            prefill=prefill_plan,
+            decode=decode_plan,
+            num_scheduled_tokens=(prefill_plan.num_tokens if prefill_plan else 0)
+            + (decode_plan.num_tokens if decode_plan else 0),
+            num_waiting=len(self.waiting),
+            num_running=len(self.running),
+            num_free_blocks=self.allocator.num_free_blocks,
+            schedule_ms=(time.perf_counter() - started) * 1e3,
+            num_stalled=self._stalled_this_step,
+            stats=dict(self.stats),
+        )
+
+    def _plan_decode(self, budget: int, entries: list[tuple[Request, torch.Tensor]]) -> int:
+        """Reserve one slot per running request; FCFS order, budget permitting."""
+        for request in list(self.running):
+            if request.is_finished:
+                continue
+            if budget < 1:
+                break
+            block_table = request.block_table
+            if block_table is None:
+                raise RuntimeError(
+                    f"running request {request.request_id!r} has no block table; "
+                    "internal scheduler invariant violated"
+                )
+            if not block_table.can_grow(block_table.num_tokens + 1):
+                request.stalled_steps += 1
+                self._stalled_this_step += 1
+                self.stats["starved_steps"] += 1
+                if request.stalled_steps >= self.max_stalled_steps:
+                    raise RuntimeError(
+                        f"request {request.request_id!r} could not grow its KV cache for "
+                        f"{request.stalled_steps} consecutive steps "
+                        f"(free blocks={self.allocator.num_free_blocks}); the pool is exhausted "
+                        "and version 1 has no preemption"
+                    )
+                logger.warning(
+                    "request %s stalled: KV pool exhausted (free_blocks=%d)",
+                    request.request_id,
+                    self.allocator.num_free_blocks,
+                )
+                continue
+            slots = block_table.append_slots(1)
+            request.num_decode_steps += 1
+            entries.append((request, slots))
+            budget -= 1
+        return budget
+
+    def _plan_prefill(
+        self, budget: int, entries: list[tuple[Request, torch.Tensor]], *, can_admit: bool
+    ) -> int:
+        """Admit waiting requests, FCFS, while all three budgets allow."""
+        if not can_admit:
+            return budget
+        seq_limit = 1 if self.mode == "serial" else self.config.max_num_seqs
+        while self.waiting:
+            if len(self.running) >= seq_limit:
+                if self.waiting:
+                    self.stats["admission_blocked_seqs"] += 1
+                break
+            request = self.waiting[0]
+            prompt_len = request.num_prompt_tokens
+            if prompt_len > budget:
+                self.stats["admission_blocked_budget"] += 1
+                break
+            if not self._can_reserve(prompt_len):
+                self.stats["admission_blocked_blocks"] += 1
+                logger.debug(
+                    "admission blocked for %s: needs %d blocks, %d free",
+                    request.request_id,
+                    self._blocks_for(prompt_len),
+                    self.allocator.num_free_blocks,
+                )
+                break
+
+            block_table = self._make_block_table(request)
+            request.block_table = block_table
+            slots = block_table.append_slots(prompt_len)
+            self.waiting.popleft()
+            request.mark_running()
+            request.num_prefill_steps += 1
+            self.running.append(request)
+            self.stats["admissions"] += 1
+            entries.append((request, slots))
+            budget -= prompt_len
+        return budget
+
+    # -- block accounting -------------------------------------------------
+    def _blocks_for(self, num_tokens: int) -> int:
+        if self._reserve_tokens is not None:
+            return self._max_blocks
+        return math.ceil(num_tokens / self.cache_config.block_size)
+
+    def _can_reserve(self, prompt_len: int) -> bool:
+        return self.allocator.num_free_blocks >= self._blocks_for(prompt_len)
+
+    def _make_block_table(self, request: Request) -> BlockTable:
+        if self._reserve_tokens is not None:
+            return BlockTable(
+                request.request_id,
+                self.cache_config.block_size,
+                self.allocator,
+                capacity_blocks=self._max_blocks,
+                preallocate_blocks=self._max_blocks,
+            )
+        return BlockTable(
+            request.request_id,
+            self.cache_config.block_size,
+            self.allocator,
+            capacity_blocks=min(self.cache_config.num_blocks, self._max_blocks),
+        )
+
+    def _build_plan(self, phase: str, entries: list[tuple[Request, torch.Tensor]]) -> BatchPlan:
+        requests = [request for request, _ in entries]
+        slot_mapping = torch.cat([slots for _, slots in entries]).to(self.device)
+        q_lens = torch.tensor(
+            [request.num_prompt_tokens if phase == "prefill" else 1 for request in requests],
+            dtype=torch.long,
+        )
+        kv_lens = torch.tensor(
+            [request.block_table.num_tokens for request in requests],  # type: ignore[union-attr]
+            dtype=torch.long,
+        )
+        block_tables = None
+        if self.cache_config.backend == "paged":
+            max_blocks = max(request.block_table.num_blocks for request in requests)  # type: ignore[union-attr]
+            block_tables = torch.stack(
+                [
+                    request.block_table.block_table_tensor(max_blocks)  # type: ignore[union-attr]
+                    for request in requests
+                ]
+            ).to(self.device)
+        return BatchPlan(
+            phase=phase,  # type: ignore[arg-type]
+            requests=requests,
+            slot_mapping=slot_mapping,
+            q_lens=q_lens,
+            kv_lens=kv_lens,
+            block_tables=block_tables,
+        )
+
+    # -- completion -------------------------------------------------------
+    def finish_request(self, request: Request, now: float = 0.0) -> None:  # noqa: ARG002 - interface parity
+        """Release KV blocks for a finished request and drop it from the running set."""
+        if request.block_table is not None:
+            request.block_table.check_invariants()
+            request.block_table.release()
+            request.block_table = None
+        if request in self.running:
+            self.running.remove(request)
+        request.stalled_steps = 0
+
+    def abort_request(self, request_id: str, now: float = 0.0) -> bool:
+        for request in list(self.waiting):
+            if request.request_id == request_id:
+                self.waiting.remove(request)
+                request.mark_failed("aborted before scheduling", now)
+                return True
+        for request in list(self.running):
+            if request.request_id == request_id:
+                if request.block_table is not None:
+                    request.block_table.release()
+                    request.block_table = None
+                self.running.remove(request)
+                request.mark_failed("aborted while running", now)
+                return True
+        return False
+
+    def drain_finished(self, now: float = 0.0) -> list[Request]:
+        """Free blocks of finished requests.
+
+        Continuous/serial mode frees immediately; static mode keeps the batch
+        pinned until every member is done (that is the behaviour being measured).
+        """
+        released: list[Request] = []
+        if self.mode == "static" and any(not r.is_finished for r in self.running):
+            return released
+        for request in list(self.running):
+            if request.is_finished:
+                self.finish_request(request, now)
+                released.append(request)
+        return released
+
+    def reset(self) -> None:
+        """Return to the empty state (used between benchmark repeats)."""
+        self.waiting.clear()
+        self.running.clear()
+        self.step_index = 0
+        self.allocator.reset()
+        for key in self.stats:
+            self.stats[key] = 0
