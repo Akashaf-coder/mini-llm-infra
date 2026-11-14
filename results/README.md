@@ -43,9 +43,14 @@ and `mypy` were running in parallel produced latencies 2–3× worse and was dis
 it is not in this directory and is not quoted anywhere in `docs/`.
 
 `git_dirty` in each `environment.json` reports whether *tracked* files differed from
-the recorded commit at run time (untracked result directories are ignored). For this
-dataset the source code matched the recorded commit; the runs took place after the
-benchmark scripts were finalised.
+the recorded commit at run time (untracked result directories are ignored). All four
+`2026-11-14` datasets report `dirty=false`.
+
+The `2026-11-11` datasets report `dirty=true`, and the reason is specific: before that
+re-run the previous (contaminated) result files were deleted from the working tree, and
+deleting *tracked* files counts as a modification. The source code itself matched the
+recorded commit `f4d5e75`; the rerun was made precisely to replace those files. This is
+verifiable with `git log --stat` and `git show f4d5e75 -- results/`.
 
 ## Missing dataset: CUDA
 

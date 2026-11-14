@@ -104,7 +104,10 @@ TPOT on MPS is 9–13 ms versus 0.7–1.9 ms on CPU for the same work.
 
 ## Limitations
 
-* Batch size 1, greedy decoding: no batching or sampling effects.
+* Batch size 1, greedy decoding: no batching or sampling effects. The spec's second
+  round (batch 2/4/8) is **not** measured for the *uncached* path, because a batched
+  full-prefix recompute is not implemented — batched measurement exists only on the
+  cached side, in `scheduling.md` and `serving-qwen2.md`. Listed in `docs/roadmap.md`.
 * Tiny random-weight model: absolute numbers are host-bound; the *ratio* is the claim.
 * 3 repeats; P50 reported. P99 would need more samples and a quiet host.
 * CPU/MPS only. The CUDA path exists and is covered by GPU tests but has not been run

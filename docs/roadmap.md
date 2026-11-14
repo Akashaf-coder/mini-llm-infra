@@ -8,6 +8,7 @@ work is a decision, not an accident.
 | Feature | Why it is excluded now | What it needs |
 |---|---|---|
 | Chunked prefill | one long prompt can block a token budget | budget split + partial-prefix metadata |
+| Batched uncached baseline | KV experiments cover batch 1 for the no-cache path | a padded batched full-prefix loop (`generate_greedy_batch_no_cache`) |
 | Prefix cache | sharing complicates block ownership | content hashing, refcounted blocks, COW |
 | Preemption / swap | v1 stalls instead of evicting | recompute or swap policy, request re-queue |
 | Speculative decoding | needs a draft model and rollback | KV rollback, acceptance accounting |
