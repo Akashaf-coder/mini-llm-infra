@@ -9,7 +9,7 @@ One directory per experiment run: `results/<date>/<experiment>/`, each containin
 | `raw.csv` | one row per repeat (and per request, for scheduler/serving) |
 | `summary.csv` | aggregated per configuration (n, p50, mean, p95, p99) |
 | `notes.md` | question, method, limitations, conclusion for that run |
-| `plot.png` | optional, produced by `scripts/plot_results.py` |
+| `plot.png` | optional figure, produced by `scripts/plot_results.py` (e.g. `--metric latency_ms --x prompt_len --group cache_backend --where phase=e2e --where output_len=32`) |
 
 `raw.csv` is the source of truth. The reports in `docs/experiments/` quote
 `summary.csv`; `scripts/summarize_results.py --from-raw` can recompute the aggregates
@@ -26,6 +26,10 @@ from raw data at any time.
 | `2026-11-11/attention_mps` | Apple M5 | MPS | kernel-only matrix |
 | `2026-11-11/scheduler` | Apple M5 | CPU | serial/static/continuous × concurrency |
 | `2026-11-11/serving` | Apple M5 | CPU | ours vs Hugging Face, identical weights |
+
+Plots present in this dataset: `kv_cache/` (latency vs prompt length, output 32),
+`attention/` (kernel latency per shape, prefill), `scheduler/` (throughput vs
+concurrency, short-in-short-out). Figures are illustrative; the CSVs are authoritative.
 
 ## Measurement conditions
 

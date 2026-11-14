@@ -19,13 +19,30 @@ from pathlib import Path
 import pandas as pd
 
 
-def plot_one(path: Path, metric: str, x: str, group: str, output: Path | None) -> Path:
+def plot_one(
+    path: Path,
+    metric: str,
+    x: str,
+    group: str,
+    output: Path | None,
+    where: list[str] | None = None,
+) -> Path:
     import matplotlib  # noqa: PLC0415 - optional dependency
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt  # noqa: PLC0415
 
     frame = pd.read_csv(path)
+    for condition in where or []:
+        key, _, value = condition.partition("=")
+        if key.startswith("~"):  # ~label=prefix -> substring match
+            column = key[1:]
+            if column in frame.columns:
+                frame = frame[frame[column].astype(str).str.contains(value, regex=False)]
+        elif key in frame.columns:
+            frame = frame[frame[key].astype(str) == value]
+    if frame.empty:
+        raise SystemExit(f"{path}: empty selection after --where {where}")
     mean_column = f"{metric}_p50"
     if mean_column not in frame.columns:
         mean_column = metric if metric in frame.columns else f"{metric}_mean"
@@ -34,12 +51,24 @@ def plot_one(path: Path, metric: str, x: str, group: str, output: Path | None) -
     if x not in frame.columns:
         raise SystemExit(f"{path}: no column {x!r}")
 
+    group_columns = [column for column in group.split(",") if column and column in frame.columns]
     figure, axis = plt.subplots(figsize=(7, 4.5))
-    if group in frame.columns:
-        for name, subset in frame.groupby(group):
+    if group_columns:
+        for keys, subset in frame.groupby(group_columns, dropna=False):
+            keys = keys if isinstance(keys, tuple) else (keys,)
+            label = " / ".join(str(key) for key in keys)
             subset = subset.sort_values(x)
-            axis.plot(subset[x], subset[mean_column], marker="o", label=str(name))
-        axis.legend(title=group)
+            # Duplicate x values mean several configurations share a length; markers only,
+            # otherwise the connecting line would imply a trend that does not exist.
+            duplicates = subset[x].duplicated().any()
+            axis.plot(
+                subset[x],
+                subset[mean_column],
+                marker="o",
+                linestyle="none" if duplicates else "-",
+                label=label,
+            )
+        axis.legend(title=", ".join(group_columns))
     else:
         subset = frame.sort_values(x)
         axis.plot(subset[x], subset[mean_column], marker="o")
@@ -63,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--x", default="prompt_len")
     parser.add_argument("--group", default="backend")
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument(
+        "--where",
+        action="append",
+        default=[],
+        help="key=value exact filter; use ~key=substring for a prefix/substring match",
+    )
     args = parser.parse_args(argv)
 
     targets = []
@@ -76,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
 
     for target in targets:
         try:
-            written = plot_one(target, args.metric, args.x, args.group, args.output)
+            written = plot_one(target, args.metric, args.x, args.group, args.output, where=args.where)
         except (SystemExit, KeyError, ValueError) as exc:
             print(f"skip {target}: {exc}", file=sys.stderr)
             continue
