@@ -8,71 +8,65 @@ uv run python benchmarks/bench_serving.py --device cpu --num-requests 4 \
     --prompt-len 128 --output-len 32
 ```
 **Environment**: Apple M5, macOS 27.0.1, PyTorch 2.15.0, transformers 5.22.2, CPU,
-float32, tiny model (821 K params).
+float32, tiny model (821 K params), no concurrent load.
 
 ## Question
 
-With identical weights, dtype and device, how does continuous batching plus a paged
+With identical weights, dtype and device, how does continuous batching with a paged
 KV cache compare with a Hugging Face static batch using HF's own KV cache?
 
 ## Setup
 
-* **ours**: `InferenceEngine`, continuous batching, paged KV (block size 16),
-  greedy decoding.
-* **hf**: `Qwen2ForCausalLM` weights loaded from `adapter.to_hf_state_dict(model)` —
-  i.e. literally the same tensors — greedy loop with `use_cache=True` and a
-  left-padded static batch.
-* Workloads (4 requests, 32 output tokens each):
-  * `fixed`: all prompts 128 tokens, all arrive at t = 0;
-  * `mixed`: two prompts 32–64 tokens, two prompts 256–512 tokens, all at t = 0.
+* **ours**: `InferenceEngine`, continuous batching, paged KV (block 16), greedy.
+* **hf**: `Qwen2ForCausalLM` loaded from `adapter.to_hf_state_dict(model)` — literally
+  the same tensors — greedy loop with `use_cache=True` and a left-padded static batch.
+* Workloads (4 requests, 32 output tokens each): `fixed` (all prompts 128 tokens) and
+  `mixed` (two prompts 32–64 tokens, two prompts 256–512 tokens), all arriving at t = 0.
 
 ## Results
 
 | workload | implementation | wall ms | tok/s | TTFT |
 |---|---|---|---|---|
-| fixed | mini-llm-infra | 57.7 | 2 219 | 8.4 ms |
-| fixed | hf-transformers | **38.0** | **3 367** | 7.2 ms |
-| mixed | mini-llm-infra | **79.3** | **1 614** | **17.5 ms** |
-| mixed | hf-transformers | 88.2 | 1 451 | 36.6 ms |
+| fixed | mini-llm-infra | 60.8 | 2 105 | 9.1 ms |
+| fixed | hf-transformers | **38.4** | **3 330** | 8.4 ms |
+| mixed | mini-llm-infra | 85.0 | 1 506 | **17.8 ms** |
+| mixed | hf-transformers | 83.3 | **1 537** | 34.6 ms |
 
 ## Interpretation
 
-1. **Uniform, simultaneous requests: HF wins (3 367 vs 2 219 tok/s).** This is the
-   expected result and it is reported as measured. With every prompt identical and
-   already arrived, static batching is optimal, and our per-step overhead
-   (scheduler, input builder, metadata construction, paged gather) is pure cost on a
-   0.8 M-parameter model where a step is ~2 ms. The honest conclusion is that this
-   engine is not faster than HF on the easiest possible workload.
-2. **Mixed lengths: continuous batching wins** — 1 614 vs 1 451 tok/s (+11%) and
-   TTFT 17.5 ms vs 36.6 ms (2.1× better). The mechanism is visible: HF pads every
-   request to the longest prompt (256–512 tokens) and cannot start short requests
-   early, whereas the scheduler admits them in the same step and they finish first.
-   TTFT is where head-of-line blocking shows up, and it is the metric that moves most.
-3. **TTFT definition differs and is labelled**: for HF, TTFT is the prefill of the
-   whole padded batch (its API does not expose per-request first-token time); for
-   ours it is per request. The comparison is therefore *favourable to HF* — it is
-   getting credit for one batched prefill — which strengthens the mixed-result
-   conclusion rather than weakening it.
-4. **Scale caveat**: on a GPU with a 0.5B model, per-step overhead is amortised much
-   better and both systems would look different. This experiment measures the
-   *mechanism* on a machine where we can run it reproducibly, not a
-   production throughput claim.
+1. **Uniform + simultaneous: Hugging Face wins by 1.6×** (3 330 vs 2 105 tok/s) and is
+   slightly quicker to first token. With identical shapes there is nothing to schedule,
+   and our per-step overhead — scheduler, input builder, metadata construction, paged
+   gather — is pure cost on a 0.8 M-parameter model whose whole step takes ~2 ms. This
+   is reported as measured; no batching claim survives this workload.
+2. **Mixed lengths: TTFT halves, throughput is a wash.** TTFT P50 is 17.8 ms versus
+   34.6 ms (1.9× better), because HF pads every request to the longest prompt (256–512
+   tokens) and cannot return the short requests early, while the scheduler admits them
+   in the same step. Aggregate throughput is essentially tied (1 506 vs 1 537 tok/s,
+   −2%), so the honest claim is about *latency distribution*, not total tokens.
+3. **The TTFT comparison favours HF, not us.** HF's TTFT here is the prefill of the
+   whole padded batch (its API does not expose per-request first-token time); our TTFT
+   is per request. Even with that advantage, HF's mixed-workload TTFT is 1.9× worse.
+4. **Why throughput does not improve**: the mixed workload has only 4 requests, so the
+   engine runs a handful of steps; static batching's padding waste (≈3.5 k tokens,
+   measured in the scheduler experiment) is small in absolute terms, and the per-step
+   Python overhead of a general engine outweighs it. The mechanism shows up in latency,
+   which is what the scheduler experiment measures at larger scale.
 
 ## Limitations
 
 * Tiny random-weight model: per-step host overhead dominates and penalises the more
   general engine. The Qwen2-0.5B path exists (`--hf-path models/Qwen2-0.5B`) but was
   not part of this formal run (CPU time budget).
-* All requests arrive at t = 0. With staggered arrivals the static batch would also
-  have to wait, widening the gap further — not measured here.
-* No `torch.compile`, no CUDA graphs, no quantization on either side.
-* HF's static batch uses left padding; ours uses right padding. Both waste work on
-  mixed lengths, differently.
+* All requests arrive at t = 0; staggered arrivals would widen the gap in our favour
+  and were not measured here.
+* HF's static batch uses left padding, ours right padding — both waste work, differently.
+* No `torch.compile`, CUDA graphs or quantization on either side.
 * One repeat per configuration; no variance estimate.
 
 ## Conclusion
 
-On the easiest workload (uniform, simultaneous) Hugging Face is 1.5× faster; on the
-workload the engine is designed for (mixed lengths) continuous batching is 11% faster
-in throughput and 2.1× better in TTFT. Both directions are reported because both are
-true, and the difference is explained by admission policy rather than by the model.
+On the easiest workload (uniform, simultaneous) Hugging Face is 1.6× faster and this
+engine makes no claim there. On the workload the engine is designed for (mixed
+lengths) it halves TTFT (17.8 vs 34.6 ms) while total throughput is unchanged — a
+latency-distribution win, not a throughput win, and reported as such.

@@ -8,8 +8,8 @@ uv run python benchmarks/bench_scheduler.py --device cpu --concurrency 1,4 \
     --workloads short-in-short-out,long-in-short-out,mixed
 ```
 **Environment**: Apple M5, macOS 27.0.1, PyTorch 2.15.0, CPU, float32, tiny model
-(821 K params), greedy decoding. One run per configuration; every request's row is in
-`raw.csv` (138 rows).
+(821 K params), greedy decoding, no concurrent load. One run per configuration;
+every request's row is in `raw.csv`.
 
 ## Question
 
@@ -24,87 +24,92 @@ All three modes use the **same** `ContinuousScheduler`; only admission differs:
   finishes;
 * `continuous` — finished requests are replaced from the waiting queue every step.
 
-Workloads (8 requests unless noted, all arriving at t = 0):
+Workloads, all requests arriving at t = 0:
 
-| name | prompt | output |
-|---|---|---|
-| short-in-short-out | 128 | 32 |
-| long-in-short-out | 2048 | 32 |
-| mixed | half 32–64, half 512–1024 | 32 (= 4 requests) |
+| name | requests | prompt | output |
+|---|---|---|---|
+| short-in-short-out | 8 | 128 | 32 |
+| long-in-short-out | 4 | 2048 | 32 |
+| mixed | 4 | half 32–64, half 512–1024 | 32 |
 
 ## Results
 
 ### short-in-short-out (128 → 32)
 
-| mode | conc | wall ms | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV | sched overhead |
-|---|---|---|---|---|---|---|---|---|
-| serial | 1 | 311.4 | 822 | 162.4 ms | 1.01 ms | 299.5 ms | 0.44 | 4.7% |
-| serial | 4 | 286.0 | 895 | 124.1 ms | 1.05 ms | 273.6 ms | 0.52 | 3.8% |
-| static | 1 | 284.4 | 900 | 126.4 ms | 1.06 ms | 271.6 ms | 0.51 | 3.5% |
-| static | 4 | **145.6** | 1 758 | 44.8 ms | 2.01 ms | 145.5 ms | 0.36 | 6.2% |
-| continuous | 1 | 352.9 | 725 | 153.0 ms | 1.35 ms | 338.2 ms | 0.54 | 4.1% |
-| continuous | 4 | **137.2** | **1 866** | **43.2 ms** | 1.91 ms | **137.0 ms** | **0.34** | 6.0% |
+| mode | conc | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV | sched overhead |
+|---|---|---|---|---|---|---|---|
+| serial | 1 | 984 | 114.2 ms | 0.98 ms | 249.1 ms | 0.50 | 3.7% |
+| serial | 4 | 896 | 116.1 ms | 0.99 ms | 268.8 ms | 0.53 | 3.1% |
+| static | 1 | 788 | 157.8 ms | 1.17 ms | 311.8 ms | 0.47 | 3.2% |
+| static | 4 | **2 450** | 35.7 ms | 1.39 ms | 104.3 ms | 0.32 | 4.5% |
+| continuous | 1 | 968 | 116.2 ms | 0.99 ms | 251.8 ms | 0.51 | 3.0% |
+| continuous | 4 | **2 366** | **35.1 ms** | 1.50 ms | 108.1 ms | 0.33 | 4.3% |
 
 ### long-in-short-out (2048 → 32) — prefill dominated
 
-| mode | conc | wall ms | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV |
-|---|---|---|---|---|---|---|---|
-| serial | 1 | 934.9 | 137 | 521.7 ms | 2.35 ms | 900.4 ms | 0.43 |
-| static | 1 | 769.3 | 166 | 410.0 ms | 1.78 ms | 736.3 ms | 0.46 |
-| static | 4 | 834.0 | 154 | 699.5 ms | 4.32 ms | 833.7 ms | 0.00 |
-| continuous | 4 | **727.0** | **176** | 569.1 ms | 5.08 ms | **726.7 ms** | 0.00 |
+| mode | conc | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV |
+|---|---|---|---|---|---|---|
+| serial | 1 | 150 | 489.0 ms | 2.02 ms | 823.0 ms | 0.41 |
+| serial | 4 | 152 | 474.9 ms | 2.02 ms | 811.8 ms | 0.45 |
+| static | 1 | 153 | 454.0 ms | 2.04 ms | 807.1 ms | 0.46 |
+| static | 4 | 175 | 588.1 ms | 4.55 ms | 729.4 ms | 0.00 |
+| continuous | 1 | 153 | 467.6 ms | 2.05 ms | 806.4 ms | 0.43 |
+| continuous | 4 | **182** | 579.7 ms | 4.01 ms | **704.3 ms** | 0.00 |
 
 ### mixed lengths (4 requests)
 
-| mode | conc | wall ms | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV |
+| mode | conc | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV | padding waste |
 |---|---|---|---|---|---|---|---|
-| serial | 1 | 443.7 | 577 | 199.4 ms | 1.32 ms | 413.7 ms | 0.52 |
-| static | 1 | **420.0** | **610** | 176.9 ms | 1.08 ms | **389.2 ms** | 0.57 |
-| continuous | 4 | 433.7 | 590 | 222.8 ms | 2.99 ms | 433.5 ms | 0.37 |
+| serial | 1 | 546 | 197.5 ms | 1.26 ms | 434.3 ms | 0.56 | 0 |
+| static | 1 | 509 | 193.0 ms | 1.27 ms | 454.5 ms | 0.59 | 0 |
+| continuous | 1 | 541 | 193.2 ms | 1.28 ms | 436.0 ms | 0.57 | 0 |
+| static | 4 | 561 | 249.1 ms | 2.99 ms | 456.2 ms | 0.34 | 3 569 tokens |
+| continuous | 4 | **579** | 238.5 ms | 2.90 ms | 441.8 ms | 0.35 | 3 569 tokens |
 
 ## Interpretation
 
-1. **Batching is the single biggest win** at this scale: 4-way concurrency moves
-   throughput from 822 → 1 758–1 866 tok/s (2.1–2.3×) and cuts TTFT P50 from 162 ms
-   to 43–45 ms, because four requests share one forward pass.
-2. **Continuous ≥ static when arrivals and lengths differ, and at worst ties when
-   they do not.** In the uniform trace continuous-c4 leads on throughput (1 866 vs
-   1 758), tail (137.0 vs 145.5 ms) and fairness (CV 0.34 vs 0.36). The gap is small
-   because every request arrives at t = 0 with identical shape — the easiest possible
-   case for static batching.
-3. **Static batching hurts TTFT under long prompts**: admitting a 2048-token batch in
-   one pass pushes TTFT P50 from 410 ms (static c1) to 699 ms (static c4), while
-   continuous c4 stays at 569 ms and finishes earlier overall (727 vs 834 ms).
-4. **Fairness and tail latency do not follow throughput.** Static c4 reports a
-   fairness CV of 0.00 in the long-prompt trace — not because it is fair, but because
-   every request finishes at the same instant after waiting for the slowest. Comparing
-   only CV would be misleading; that is why TTFT, TPOT, E2E P95 and CV are reported
-   together.
-5. **Scheduler overhead is 0.7–6.2% of step time** on CPU: it grows with batch size
-   and with the number of requests per step, and is the price of the bookkeeping that
-   makes paged KV possible. It is not the bottleneck at this scale.
-6. **Prefill dominates long-prompt workloads**: at 2048 tokens, concurrency only moves
-   throughput from 137 to 176 tok/s, because the work is in the prompt pass, not the
-   decode loop. This is the case where chunked prefill (roadmap) would matter.
+1. **Batching is the dominant effect for short prompts**: 4-way concurrency moves
+   throughput from 984 → 2 366–2 450 tok/s (2.4–2.5×) and TTFT P50 from 114 ms to
+   35 ms. Four requests share one forward pass, so the per-step overhead is amortised.
+2. **Static and continuous are within 3% of each other on the uniform trace**
+   (2 450 vs 2 366 tok/s; E2E P95 104.3 vs 108.1 ms). This is the easiest possible
+   workload for static batching: identical shapes, all arrived. Reporting a large
+   continuous-batching win here would have been wrong.
+3. **Continuous wins where admission matters**: on mixed lengths it leads on
+   throughput (579 vs 561 tok/s) and tail (441.8 vs 456.2 ms), and on long prompts it
+   leads clearly (182 vs 175 tok/s; E2E P95 704 vs 729 ms) because it can start a new
+   prefill while the previous batch is still decoding.
+4. **Tail and fairness must be read together.** Static-c4 on the long-prompt trace has
+   fairness CV = 0.00 — every request finishes at the same instant, because all of them
+   wait for the slowest. CV alone would call that perfectly fair; E2E P95 (729 ms) and
+   TTFT (588 ms) show the cost.
+5. **Concurrency on long prompts mostly buys throughput at the price of TTFT**: at
+   2048 tokens, TTFT rises from 454 ms (static c1) to 588 ms (static c4), because the
+   step boundary now contains a much larger prefill. Prefill scheduling — not decode
+   batching — is the limiting factor there.
+6. **Padding waste is visible and attributed**: mixed-length batches at concurrency 4
+   waste 3 569 padded tokens (right padding), recorded in `raw.csv` for every run.
+7. **Scheduler overhead is 0.6–4.5% of step time** on CPU and grows with batch size;
+   it is the bookkeeping cost that paged KV requires, not the bottleneck at this scale.
 
 ## Limitations
 
-* All requests arrive at t = 0; staggered arrivals would favour continuous batching
-  more strongly (static cannot backfill). Arrival-pattern support exists in the driver
-  (`WorkloadRequest.arrival_ms`), it was simply not part of this matrix.
-* The `mixed` workload has only 4 requests, so mode differences are close to the
+* All requests arrive at t = 0. Staggered arrivals would favour continuous batching
+  much more strongly (static cannot backfill); the driver supports
+  `WorkloadRequest.arrival_ms` but this matrix did not use it.
+* The mixed workload has only 4 requests, so mode differences there are close to the
   measurement floor.
-* Static batching is measured with right-padded batches; `padding_waste_tokens` in
-  `raw.csv` quantifies the extra work (it is part of the effect, not hidden).
-* One repeat per configuration (each run is a full workload); the per-request rows
+* One repeat per configuration — each run is a whole workload, and the per-request rows
   give the distribution, but run-to-run variance is not characterised.
-* CPU-only tiny model: absolute values are host-bound; the *relative* ordering is
-  what the experiment claims.
+* Static batching's right-padding inflates its prefill cost by design (and by the
+  recorded padding-waste counter).
+* CPU-only tiny model: absolute numbers are host-bound; the ordering is the claim.
 
 ## Conclusion
 
-Continuous batching gives the best throughput (1 866 tok/s), the best tail latency
-(137 ms P95) and the best fairness (CV 0.34) in the mixed-admission cases, while
-static batching is competitive only when every request has the same shape and
-arrives simultaneously — exactly the assumption production traffic violates. Under
-long prompts the bottleneck moves to prefill, and neither policy fixes that.
+Continuous batching delivers the best throughput and tail latency once requests differ
+in length or arrival time (579 vs 561 tok/s on mixed; 182 vs 175 tok/s and 704 vs
+729 ms P95 on long prompts), while static batching ties it on the degenerate
+uniform-and-simultaneous workload. Under long prompts the bottleneck moves to prefill,
+where concurrency trades TTFT for throughput — the case that motivates chunked
+prefill.

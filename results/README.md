@@ -27,6 +27,18 @@ from raw data at any time.
 | `2026-11-11/scheduler` | Apple M5 | CPU | serial/static/continuous × concurrency |
 | `2026-11-11/serving` | Apple M5 | CPU | ours vs Hugging Face, identical weights |
 
+## Measurement conditions
+
+The 2026-11-11 dataset was produced with **no other CPU-heavy process running** on the
+machine (no tests, no lint, no downloads). An earlier pass taken while the test suite
+and `mypy` were running in parallel produced latencies 2–3× worse and was discarded —
+it is not in this directory and is not quoted anywhere in `docs/`.
+
+`git_dirty` in each `environment.json` reports whether *tracked* files differed from
+the recorded commit at run time (untracked result directories are ignored). For this
+dataset the source code matched the recorded commit; the runs took place after the
+benchmark scripts were finalised.
+
 ## Missing dataset: CUDA
 
 No NVIDIA GPU was available when this dataset was produced, so there are **no CUDA

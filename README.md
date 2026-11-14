@@ -82,9 +82,9 @@ of 3–5 repeats. Raw data: `results/2026-11-11/`. Full analysis:
 
 | prompt / output | no cache | contiguous cache | speedup | forward tokens per output token |
 |---|---|---|---|---|
-| 128 / 32 | 212 ms | **81 ms** | 2.6× | 143.5 → 5.0 |
-| 512 / 128 | 4 386 ms | **368 ms** | 11.9× | 575.5 → 5.0 |
-| 2048 / 128 | 32 912 ms | **521 ms** | **63.1×** | 2 112 → 17.0 |
+| 128 / 32 | 73.3 ms | **22.7 ms** | 3.2× | 143.5 → 5.0 |
+| 512 / 128 | 2 131 ms | **157 ms** | 13.6× | 575.5 → 5.0 |
+| 2048 / 128 | 20 330 ms | **361 ms** | **56.4×** | 2 112 → 17.0 |
 
 **Paged KV** (same 8 192-slot pool, `docs/experiments/paged-kv.md`):
 
@@ -98,18 +98,18 @@ of 3–5 repeats. Raw data: `results/2026-11-11/`. Full analysis:
 
 | mode | concurrency | tok/s | TTFT P50 | E2E P95 |
 |---|---|---|---|---|
-| serial | 1 | 822 | 162 ms | 300 ms |
-| static | 4 | 1 758 | 45 ms | 146 ms |
-| continuous | 4 | **1 866** | **43 ms** | **137 ms** |
+| serial | 1 | 984 | 114 ms | 249 ms |
+| static | 4 | **2 450** | 35.7 ms | **104 ms** |
+| continuous | 4 | 2 366 | **35.1 ms** | 108 ms |
 
 **Attention kernels** (kernel-only, `docs/experiments/attention-backends.md`):
-SDPA is 1.4–2.7× faster than eager on CPU and 5.8–8.6× on MPS — except small prefill
-with wide heads, where eager wins (0.65 vs 0.74 ms). Prefill is compute-bound, decode
-is bandwidth-bound.
+SDPA is 1.4–3.6× faster than eager on CPU and 5.0–6.7× on MPS for prefill, but two
+measured small shapes favour eager (512-token decode: 0.044 vs 0.049 ms). Prefill is
+compute-bound, decode is bandwidth-bound.
 
 **Serving vs Hugging Face** (identical weights, `docs/experiments/serving.md`):
-HF wins the uniform simultaneous workload (3 367 vs 2 219 tok/s); continuous batching
-wins the mixed-length workload (1 614 vs 1 451 tok/s, TTFT 17.5 vs 36.6 ms).
+HF wins the uniform simultaneous workload (3 330 vs 2 105 tok/s); on mixed lengths the
+engine halves TTFT (17.8 vs 34.6 ms) at equal throughput (1 506 vs 1 537 tok/s).
 
 **Parity**: Qwen2-0.5B logits match Hugging Face exactly — `max |Δlogit| = 0.0`
 (fp32, CPU); greedy tokens identical over 16 steps

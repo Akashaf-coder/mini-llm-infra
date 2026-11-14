@@ -51,15 +51,14 @@ Batch 1, fp32, CPU, median of 3 (`docs/experiments/kv-cache.md`):
 
 | prompt / output | no cache | cached (contiguous) | speedup | forward tokens / output token |
 |---|---|---|---|---|
-| 128 / 32 | 212 ms | 81 ms | 2.6× | 143.5 → 4.97 |
-| 512 / 128 | 4 386 ms | 368 ms | 11.9× | 575.5 → 4.99 |
-| 2048 / 128 | 32 912 ms | 521 ms | **63.1×** | 2 112 → 17.0 |
+| 128 / 32 | 73.3 ms | 22.7 ms | 3.2× | 143.5 → 4.97 |
+| 512 / 128 | 2 131 ms | 157 ms | 13.6× | 575.5 → 4.99 |
+| 2048 / 128 | 20 330 ms | 361 ms | **56.4×** | 2 112 → 17.0 |
 
-TPOT is the mechanism-level metric: 257.2 ms → 2.6 ms per token at 2048 context,
-and it stays flat for the cached path as context grows. The gap between the work
-reduction (≈32× fewer forward tokens) and the wall-clock speedup (2.6–63×) is the
-fixed per-step overhead that the cache cannot remove — which is what batching attacks
-next.
+TPOT is the mechanism-level metric: 159.0 ms → 1.63 ms per token at 2048 context,
+and it stays flat (0.7–1.9 ms) for the cached path as context grows. The gap between
+the work reduction (32× fewer forward tokens) and the wall-clock speedup (3.2–56.4×)
+is prefill plus fixed per-step overhead — which is what batching attacks next.
 
 ### 3.2 Paged KV: capacity, not speed
 
@@ -81,27 +80,33 @@ in `kv-cache.md`). Block size trades fragmentation against block-table size.
 
 | mode | conc | tok/s | TTFT P50 | E2E P95 | fairness CV |
 |---|---|---|---|---|---|
-| serial | 1 | 822 | 162 ms | 300 ms | 0.44 |
-| static | 4 | 1 758 | 45 ms | 146 ms | 0.36 |
-| continuous | 4 | **1 866** | **43 ms** | **137 ms** | **0.34** |
+| serial | 1 | 984 | 114 ms | 249 ms | 0.50 |
+| static | 4 | **2 450** | 35.7 ms | **104 ms** | 0.32 |
+| continuous | 4 | 2 366 | **35.1 ms** | 108 ms | 0.33 |
 
-Under long prompts (2048 → 32) the bottleneck moves to prefill and concurrency buys
-only 137 → 176 tok/s. Static batching's fairness CV can be 0.00 while its tail is the
-worst — finishing everyone at once is not fairness.
+Static and continuous are within 3% on this easiest workload (identical shapes, all
+arrived at once) — reported as measured rather than as a win for either. Under long
+prompts (2048 → 32) the bottleneck moves to prefill and concurrency buys only
+150 → 182 tok/s, while continuous leads on tail latency (704 vs 729 ms). Static
+batching's fairness CV reaches 0.00 there because everyone finishes at once; its E2E
+P95 is the worst. Finishing together is not fairness.
 
 ### 3.4 Attention backends: SDPA wins almost everywhere, but not everywhere
 
 Kernel-only, CPU (`docs/experiments/attention-backends.md`):
 
-| shape | phase | eager | SDPA | speedup |
+| shape | phase | eager | SDPA | ratio |
 |---|---|---|---|---|
-| mha 4×64 | prefill 1024 | 5.88 ms | **2.20 ms** | 2.7× |
-| gqa 8/2×64 | prefill 1024 | 13.83 ms | **5.32 ms** | 2.6× |
-| gqa 8/1×128 | prefill **128** | **0.65 ms** | 0.74 ms | **0.9× (slower)** |
-| gqa 8/1×128 | decode 1024 | 0.11 ms | **0.08 ms** | 1.4× |
+| mha 4×64 | prefill 1024 | 4.97 ms | **2.01 ms** | 2.5× |
+| gqa 8/2×64 | prefill 1024 | 9.41 ms | **4.12 ms** | 2.3× |
+| gqa 8/1×128 | prefill **128** | **0.227 ms** | 0.247 ms | **0.9× (slower)** |
+| mha 4×64 | decode 512 | **0.044 ms** | 0.049 ms | **0.9× (slower)** |
+| gqa 8/1×128 | decode 1024 | 0.125 ms | **0.090 ms** | 1.4× |
 
-On MPS the SDPA advantage is 5.8–8.6× because launch overhead per eager op dominates.
-Prefill is compute-bound, decode is bandwidth-bound: one claim cannot cover both.
+On MPS the SDPA advantage is 5.0–6.7× because every unfused eager op pays a launch.
+Prefill is compute-bound (eager grows 55× over an 8× length increase), decode is
+bandwidth-bound (0.03–0.15 ms): one claim cannot cover both, and two measured shapes
+favour eager.
 
 ### 3.5 Serving: honest result, both directions
 
@@ -109,28 +114,29 @@ Identical weights, CPU, 4 requests × 32 tokens (`docs/experiments/serving.md`):
 
 | workload | ours | Hugging Face |
 |---|---|---|
-| uniform (all 128 tokens, simultaneous) | 2 219 tok/s | **3 367 tok/s** |
-| mixed (32–64 and 256–512 tokens) | **1 614 tok/s**, TTFT **17.5 ms** | 1 451 tok/s, TTFT 36.6 ms |
+| uniform (all 128 tokens, simultaneous) | 2 105 tok/s, TTFT 9.1 ms | **3 330 tok/s**, TTFT 8.4 ms |
+| mixed (32–64 and 256–512 tokens) | 1 506 tok/s, TTFT **17.8 ms** | **1 537 tok/s**, TTFT 34.6 ms |
 
-Hugging Face is faster on the easiest workload; continuous batching is 11% faster and
-2.1× better on TTFT when lengths differ. Both are reported.
+Hugging Face is 1.6× faster on the easiest workload. On mixed lengths the engine
+halves TTFT (17.8 vs 34.6 ms) while throughput is a wash (−2%). The claim is about
+latency distribution, not throughput, and both directions are reported.
 
 ### 3.6 MPS is not a free speedup
 
-On the same tiny model, MPS decode costs 12–18 ms/token versus 2–5 ms on CPU, and at
-128/32 the cached MPS path (408.8 ms) is *slower* than the uncached CPU-like path
-(392.5 ms): per-op launch overhead dominates a 0.8 M-parameter model. Mac MPS data is
-kept in its own directory and never merged with CUDA.
+On the same tiny model, MPS decode costs 9–13 ms/token versus 0.7–1.9 ms on CPU, and
+at 128/32 the cached MPS path (356.4 ms) is *slower* than the uncached MPS path
+(285.5 ms): per-op launch overhead dominates a 0.8 M-parameter model. Mac MPS data is
+kept in its own directory and never merged with CPU or CUDA.
 
 ## 4. Bottleneck summary (what the numbers say)
 
 | Workload regime | Bottleneck | Evidence |
 |---|---|---|
-| short prompt, short output, batch 1 | per-step host overhead | 32× less work → only 2.6× less time |
-| long prompt | prefill compute | 2048-token prefill = 201 ms on CPU |
+| short prompt, short output, batch 1 | per-step host overhead | 32× less work → 3.2–56× less time, never the full ratio |
+| long prompt | prefill compute | 2048-token prefill = 150 ms; decode 1.6 ms/token |
 | decode, long context, cached | KV read bandwidth (and gather when paged) | TPOT flat, paged 5–15% slower |
-| many concurrent short requests | batching / admission policy | 2.3× throughput at conc 4 |
-| long prompts + many requests | prefill scheduling (chunking absent) | throughput 137→176 tok/s only |
+| many concurrent short requests | batching / admission policy | 984 → 2 366–2 450 tok/s at conc 4 |
+| long prompts + many requests | prefill scheduling (chunking absent) | throughput 150→182 tok/s only |
 
 ## 5. Limitations (all measured or explicitly unmeasured)
 
@@ -179,9 +185,9 @@ Defensible phrasing:
   fingerprint."
 * "Verified bit-exact logits against Hugging Face for Qwen2-0.5B in float32, and
   found a real RoPE-config bug that a token-level test would have missed."
-* "Measured a 2.6×–63× end-to-end KV-cache speedup on a CPU laptop, and explained why
+* "Measured a 3.2×–56.4× end-to-end KV-cache speedup on a CPU laptop, and explained why
   the speedup is smaller than the work reduction; identified the remaining bottleneck
-  as per-step overhead."
+  as prefill plus per-step overhead."
 * "Doubled admissible KV concurrency (8 → 16) and reduced reservation waste from
   60–72% to 0.7–8% with block paging on the same memory pool."
 

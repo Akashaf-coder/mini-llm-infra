@@ -39,17 +39,19 @@ policy incur, and what does block size trade off?
 
 Per-trace detail (block size 16):
 
-| trace | contiguous concurrency | paged concurrency | contiguous frag | paged frag |
-|---|---|---|---|---|
-| fixed | 8 | 16 | 72.0% | 1.5% |
-| uniform | 8 | 15 | 33.4% | 0.6% |
-| mixed | 8 | 16 | 52.5% | 2.7% |
-| burst | 8 | 16 | 66.8% | 2.0% |
+| trace | contiguous concurrency | paged concurrency | contiguous frag | paged frag | contiguous rejected | paged rejected |
+|---|---|---|---|---|---|---|
+| fixed | 8 | 16 | 72.0% | 0.3% | 0 | 0 |
+| uniform | 8 | 15 | 33.4% | 1.5% | 1 | 0 |
+| mixed | 8 | 16 | 52.5% | 1.5% | 0 | 0 |
+| burst | 8 | 16 | 66.8% | 2.0% | 0 | 0 |
 
-Admission: all four traces admit **16 of 16** requests under paging; under
-contiguous reservation the same pool can host at most **8** requests at once
-(`8192 / 1024`), so a 16-request workload runs in two waves — the capacity cliff is
-structural, not accidental.
+Admission: paging admits **16 of 16** requests in every trace with zero rejections;
+the contiguous policy is capped at **8 concurrent** requests (`8192 / 1024` regions),
+so a 16-request workload runs in two waves. In the `uniform` trace (prompts up to
+1 024 tokens) the contiguous policy also loses one request outright, and the paged
+policy reaches 15 rather than 16 concurrent because the pool briefly cannot grow the
+15th request — the no-preemption stall is visible in `oom_at_request` in `raw.csv`.
 
 ## Interpretation
 

@@ -5,11 +5,12 @@
 **Commands**:
 ```bash
 uv run python benchmarks/bench_attention.py --device cpu --repeat 5
-uv run python benchmarks/bench_attention.py --device mps --repeat 5 --seq-lens 128,512
+uv run python benchmarks/bench_attention.py --device mps --repeat 5 \
+    --seq-lens 128,512 --experiment-name attention_mps
 uv run python scripts/profile_attention.py --device cpu --seq-len 256
 ```
-**Environment**: Apple M5, macOS 27.0.1, PyTorch 2.15.0, float32, batch 1, kernel-only
-(no model, no scheduler). Warmup 3, repeat 5, median.
+**Environment**: Apple M5, macOS 27.0.1, PyTorch 2.15.0, float32, batch 1,
+kernel-only (no model, no scheduler). Warmup 3, repeat 5, median; no other load.
 
 ## Question
 
@@ -17,8 +18,6 @@ For which shapes does PyTorch SDPA beat the naive eager kernel, and does the ans
 differ between prefill and decode?
 
 ## Setup
-
-Three shapes, both phases, sequence lengths 128 / 512 / 1024:
 
 | label | heads | kv heads | head_dim | type |
 |---|---|---|---|---|
@@ -30,70 +29,77 @@ FLOPs = `2 · 2 · B · H · q_len · kv_len · head_dim`.
 
 ## Results (CPU, median ms)
 
-| shape | phase | seq | eager | SDPA | speedup | eager TFLOP/s | SDPA TFLOP/s |
+| shape | phase | seq | eager | SDPA | ratio | eager TFLOP/s | SDPA TFLOP/s |
 |---|---|---|---|---|---|---|---|
-| mha-h4-d64 | prefill | 128 | 0.312 | **0.137** | 2.3× | 0.05 | 0.12 |
-| mha-h4-d64 | prefill | 512 | 1.749 | **0.934** | 1.9× | 0.15 | 0.29 |
-| mha-h4-d64 | prefill | 1024 | 5.878 | **2.202** | 2.7× | 0.18 | 0.49 |
-| mha-h4-d64 | decode | 1024 | 0.095 | **0.059** | 1.6× | — | — |
-| gqa-h8-kv2-d64 | prefill | 128 | 0.481 | **0.285** | 1.7× | 0.07 | 0.12 |
-| gqa-h8-kv2-d64 | prefill | 512 | 3.579 | **2.107** | 1.7× | 0.15 | 0.25 |
-| gqa-h8-kv2-d64 | prefill | 1024 | 13.827 | **5.318** | 2.6× | 0.16 | 0.40 |
-| gqa-h8-kv2-d64 | decode | 1024 | 0.335 | **0.203** | 1.6× | — | — |
-| gqa-h8-kv1-d128 | prefill | **128** | **0.645** | 0.739 | **0.9× (slower)** | 0.10 | 0.09 |
-| gqa-h8-kv1-d128 | prefill | 512 | 4.348 | **2.890** | 1.5× | 0.25 | 0.37 |
-| gqa-h8-kv1-d128 | prefill | 1024 | 16.247 | **7.124** | 2.3× | 0.26 | 0.60 |
-| gqa-h8-kv1-d128 | decode | 1024 | 0.108 | **0.078** | 1.4× | — | — |
+| mha-h4-d64 | prefill | 128 | 0.250 | **0.069** | 3.6× | 0.07 | 0.24 |
+| mha-h4-d64 | prefill | 512 | 1.477 | **0.772** | 1.9× | 0.18 | 0.35 |
+| mha-h4-d64 | prefill | 1024 | 4.973 | **2.012** | 2.5× | 0.22 | 0.53 |
+| mha-h4-d64 | decode | 128 | 0.052 | **0.032** | 1.6× | — | — |
+| mha-h4-d64 | decode | 512 | **0.044** | 0.049 | **0.9× (slower)** | — | — |
+| mha-h4-d64 | decode | 1024 | **0.053** | 0.057 | **0.9× (slower)** | — | — |
+| gqa-h8-kv2-d64 | prefill | 128 | 0.364 | **0.257** | 1.4× | 0.09 | 0.13 |
+| gqa-h8-kv2-d64 | prefill | 512 | 2.235 | **1.625** | 1.4× | 0.24 | 0.33 |
+| gqa-h8-kv2-d64 | prefill | 1024 | 9.409 | **4.124** | 2.3× | 0.23 | 0.52 |
+| gqa-h8-kv2-d64 | decode | 512 | 0.144 | **0.127** | 1.1× | — | — |
+| gqa-h8-kv1-d128 | prefill | **128** | **0.227** | 0.247 | **0.9× (slower)** | 0.30 | 0.27 |
+| gqa-h8-kv1-d128 | prefill | 512 | 2.929 | **1.897** | 1.5× | 0.37 | 0.57 |
+| gqa-h8-kv1-d128 | prefill | 1024 | 12.526 | **5.814** | 2.2× | 0.34 | 0.74 |
+| gqa-h8-kv1-d128 | decode | 512 | 0.103 | **0.068** | 1.5× | — | — |
+| gqa-h8-kv1-d128 | decode | 1024 | 0.125 | **0.090** | 1.4× | — | — |
 
 ## Results (MPS, median ms)
 
-| shape | phase | seq | eager | SDPA | speedup |
+| shape | phase | seq | eager | SDPA | ratio |
 |---|---|---|---|---|---|
-| mha-h4-d64 | prefill | 512 | 5.614 | **0.757** | 7.4× |
-| gqa-h8-kv2-d64 | prefill | 512 | 5.156 | **0.761** | 6.8× |
-| gqa-h8-kv1-d128 | prefill | 512 | 8.995 | **1.047** | 8.6× |
-| mha-h4-d64 | decode | 512 | 3.522 | **0.584** | 6.0× |
-| gqa-h8-kv2-d64 | decode | 512 | 3.284 | **0.567** | 5.8× |
+| mha-h4-d64 | prefill | 128 | 3.944 | **0.769** | 5.1× |
+| mha-h4-d64 | prefill | 512 | 4.451 | **0.712** | 6.3× |
+| mha-h4-d64 | decode | 512 | 2.982 | **0.500** | 6.0× |
+| gqa-h8-kv2-d64 | prefill | 512 | 4.420 | **0.662** | 6.7× |
+| gqa-h8-kv2-d64 | decode | 512 | 2.966 | **0.562** | 5.3× |
+| gqa-h8-kv1-d128 | prefill | 512 | 4.041 | **0.816** | 5.0× |
+| gqa-h8-kv1-d128 | decode | 512 | 3.122 | **0.535** | 5.8× |
 
 ## Profiler observation
 
 `scripts/profile_attention.py --device cpu --seq-len 256` shows that in the eager
-kernel the mask path is a measurable share of self time: `aten::masked_fill_`,
-`aten::le`, `aten::bitwise_{and,or,not}` together account for more than the two
-matmuls' launch overhead at small sequence lengths. SDPA fuses the mask into the
-kernel, which is part of why its advantage grows with sequence length on CPU and is
-dramatic on MPS (per-op launch cost dominates there).
+kernel the mask path is a large share of self time: `aten::masked_fill_`, `aten::le`
+and the `bitwise_{and,or,not}` ops together cost more than the matmuls at short
+sequence lengths. SDPA fuses masking into the kernel, which is why its advantage is
+small at 128 tokens and grows with sequence length — and why on MPS (where every
+unfused op pays a launch) the gap is 5–7×.
 
 ## Interpretation
 
-1. **SDPA wins in almost every measured shape** — 1.4–2.7× on CPU, 5.8–8.6× on MPS —
-   but not universally: at 128 tokens with `head_dim=128` the eager kernel is *faster*
-   (0.645 vs 0.739 ms) because SDPA's dispatch/setup cost exceeds the saved work.
-2. **Prefill and decode scale differently**: prefill time grows ~quadratically with
-   sequence length for eager (5.9 → 16.2 ms across shapes), while decode grows weakly
-   (0.06–0.34 ms) because it is bandwidth-bound (reading the KV cache) rather than
-   compute-bound. A single "SDPA is faster" claim would be wrong for decode at small
-   context, and the report therefore never merges the two phases.
-3. **Absolute throughput is tiny** (≤ 0.6 TFLOP/s): this is a 10-core laptop CPU with
-   float32, not a GPU. The interesting signal is the ratio between kernels, not the
-   absolute number.
-4. **GPU comparison not yet measured.** `triton` is wired in as a third backend and is
-   decode-only (prefill falls back to eager and increments `prefill_fallbacks`), but
-   Triton has no macOS build, so no Triton number appears here. On CUDA the benchmark
-   adds the backend automatically (`--backends eager,sdpa,triton`).
+1. **SDPA is usually faster, but not always.** At 128 tokens with 4 MHA heads it is
+   3.6× faster; at 512–1024 decode with the same shape it is 10% *slower* (0.044 vs
+   0.049 ms), and at 128-token prefill with wide heads it is 9% slower
+   (0.227 vs 0.247 ms). At these sizes SDPA's dispatch and setup cost exceeds the work
+   it saves.
+2. **Prefill and decode scale differently.** Eager prefill grows from 0.227 to
+   12.526 ms across sequence lengths (≈55× for 8× the tokens, i.e. super-linear from
+   the O(n²) term), while decode stays in the 0.05–0.15 ms band because it reads a
+   fixed number of tokens per row and is bandwidth-bound.
+3. **Absolute throughput is small by design**: ≤ 0.74 TFLOP/s on a 10-core laptop CPU
+   in float32. The usable signal is the ratio per shape, not the absolute number.
+4. **MPS amplifies the difference** (5–7×) because eager issues many small ops; SDPA
+   is one fused call. This is evidence about *launch overhead*, not about arithmetic:
+   it does not transfer to CUDA without measurement.
+5. **Triton is not in the table.** The backend is wired in, decode-only, and has no
+   macOS build, so no Triton number exists here. On CUDA the benchmark adds it
+   automatically (`--backends eager,sdpa,triton`).
 
 ## Limitations
 
-* Kernel-only: excludes KV gather, sampling, scheduler and batch assembly.
-* Batch size 1; larger batches change the compute/memory balance.
-* CPU and MPS float32 only; fp16/BF16 CUDA paths are covered by tests, not measured.
-* Median of 5 repeats on a laptop with background processes; treat <10% differences
-  as noise.
-* The Triton path is unmeasured on this machine (see above).
+* Kernel-only: excludes KV gather, sampling, scheduling and batch assembly.
+* Batch size 1; larger batches shift the compute/bandwidth balance.
+* CPU/MPS float32 only; fp16/BF16 CUDA paths are covered by tests but not measured.
+* Median of 5 on a laptop; treat differences under ~10% as noise (which is exactly
+  why the 0.9× rows are flagged rather than claimed as a win for eager).
+* MPS matrix covers 128/512 only.
 
 ## Conclusion
 
-SDPA is 1.4–2.7× faster than eager on CPU and 5.8–8.6× on MPS for the measured
-shapes, with one honest exception (small prefill, wide heads) where eager wins.
-Prefill is compute-bound and benefits most; decode is bandwidth-bound and benefits
-least. Any production claim must therefore be stated per phase and per shape.
+SDPA is the better default for prefill (1.4–3.6× on CPU, 5–7× on MPS) and usually
+better for decode, with two measured exceptions at small shapes where its overhead
+dominates. Any production claim must be stated per phase, per shape and per device —
+which is why this report never aggregates them into one number.
