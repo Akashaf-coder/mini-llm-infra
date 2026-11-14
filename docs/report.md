@@ -24,7 +24,7 @@ CUDA data: **not collected yet** — the GPU suite is written and ready
 | Ops | env fingerprint, model download, benchmark dispatcher, plotting, table extraction, profiler, cloud bootstrap | `scripts/` |
 
 Code: 5.5 k lines `src/`, 2.7 k lines tests, 2.6 k lines benchmarks/scripts.
-Tests: **218 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
+Tests: **231 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
 kernel's addressing is verified on CPU by a stride-accurate simulation
 (`tests/unit/test_triton_kernel_logic.py`); the kernel itself needs CUDA.
 
@@ -193,9 +193,13 @@ kept in its own directory and never merged with CPU or CUDA.
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-uv run pytest -m "not gpu" -q                 # 207 passed
+uv run pytest -m "not gpu" -q                 # 231 passed
 uv run python scripts/download_model.py       # Qwen2-0.5B, 1 GB
 uv run pytest tests/parity/test_hf_qwen2.py   # bit-exact vs HF
+uv run python benchmarks/bench_scheduler.py --device cpu --arrival poisson \
+    --poisson-mean-ms 10 --concurrency 4      # staggered-arrival dataset
+uv run python benchmarks/bench_serving.py --device cpu --hf-path models/Qwen2-0.5B \
+    --num-requests 4 --prompt-len 128 --output-len 16
 bash scripts/run_gpu_benchmarks.sh            # on the CUDA host (not yet run)
 ```
 
