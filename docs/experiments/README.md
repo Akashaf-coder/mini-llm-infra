@@ -10,7 +10,8 @@ committed next to it. If a number is not in `results/`, it is not in a report.
 | [paged-kv.md](paged-kv.md) | contiguous reservation vs fixed-size paging | `results/2026-11-11/paged_kv/` | Mac CPU simulation |
 | [scheduling.md](scheduling.md) | serial vs static vs continuous batching | `results/2026-11-11/scheduler/` | Mac CPU |
 | [attention-backends.md](attention-backends.md) | eager vs SDPA (vs Triton on CUDA) | `results/2026-11-11/attention/`, `attention_mps/` | Mac CPU + MPS; Triton pending |
-| [serving.md](serving.md) | this engine vs Hugging Face, identical weights | `results/2026-11-11/serving/` | Mac CPU; CUDA pending |
+| [serving.md](serving.md) | tiny model vs Hugging Face, identical weights | `results/2026-11-11/serving/` | Mac CPU; CUDA pending |
+| [serving-qwen2.md](serving-qwen2.md) | **Qwen2-0.5B** vs Hugging Face, identical weights | `results/2026-11-14/serving_qwen2_cpu/` | Mac CPU; CUDA pending |
 | [hf-parity.md](hf-parity.md) | Qwen2-0.5B vs Hugging Face logits/tokens | `pytest tests/parity/test_hf_qwen2.py` | Mac CPU, bit-exact |
 
 ## Regenerating

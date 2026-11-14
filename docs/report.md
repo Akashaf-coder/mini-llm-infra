@@ -24,7 +24,9 @@ CUDA data: **not collected yet** — the GPU suite is written and ready
 | Ops | env fingerprint, model download, benchmark dispatcher, plotting, table extraction, profiler, cloud bootstrap | `scripts/` |
 
 Code: 5.5 k lines `src/`, 2.7 k lines tests, 2.6 k lines benchmarks/scripts.
-Tests: **207 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green.
+Tests: **218 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
+kernel's addressing is verified on CPU by a stride-accurate simulation
+(`tests/unit/test_triton_kernel_logic.py`); the kernel itself needs CUDA.
 
 ## 2. Correctness evidence (before any performance claim)
 
@@ -121,6 +123,19 @@ Hugging Face is 1.6× faster on the easiest workload. On mixed lengths the engin
 halves TTFT (17.8 vs 34.6 ms) while throughput is a wash (−2%). The claim is about
 latency distribution, not throughput, and both directions are reported.
 
+**On the real Qwen2-0.5B checkpoint (CPU, fp32, 4 requests × 16 tokens,
+`docs/experiments/serving-qwen2.md`) the picture is unambiguous:**
+
+| workload | ours | Hugging Face | ratio |
+|---|---|---|---|
+| uniform 128 → 16 | 3 092 ms, 20.7 tok/s, TTFT **621 ms** | 3 229 ms, 19.8 tok/s, TTFT 1 017 ms | 1.04× throughput, **1.64× TTFT** |
+| mixed 32–512 → 16 | **4 403 ms, 14.5 tok/s, TTFT 1 445 ms** | 6 347 ms, 10.1 tok/s, TTFT 3 771 ms | **1.44× throughput, 2.61× TTFT** |
+
+This is the project's most important measurement: on a 0.5B model the engine wins both
+workloads, and the tiny-model experiment *understated* it because per-step host
+overhead dominated there. Both datasets are kept; neither is deleted for looking less
+flattering.
+
 ### 3.6 MPS is not a free speedup
 
 On the same tiny model, MPS decode costs 9–13 ms/token versus 0.7–1.9 ms on CPU, and
@@ -145,8 +160,10 @@ kept in its own directory and never merged with CPU or CUDA.
 2. Right-padded prefill wastes work on mixed lengths (`padding_waste_tokens`).
 3. Paged attention gathers before the kernel; a varlen paged kernel would remove it.
 4. No preemption: a KV-starved request stalls, then errors (`max_stalled_steps`).
-5. Tiny random-weight model dominates CPU/MPS numbers with host overhead; only
-   relative comparisons are claimed.
+5. The tiny random-weight model dominates CPU/MPS numbers with host overhead, so only
+   relative comparisons are claimed there. The Qwen2-0.5B serving run
+   (`serving-qwen2.md`) closes this gap for the serving conclusion, not for the
+   scheduling matrix.
 6. Single repeat per scheduling/serving configuration (per-request rows do give a
    distribution, but run-to-run variance is not characterised).
 7. No vLLM/SGLang comparison; Hugging Face is the only external baseline.
@@ -190,6 +207,10 @@ Defensible phrasing:
   as prefill plus per-step overhead."
 * "Doubled admissible KV concurrency (8 → 16) and reduced reservation waste from
   60–72% to 0.7–8% with block paging on the same memory pool."
+* "On Qwen2-0.5B (fp32, CPU) continuous batching delivered 1.04×/1.44× throughput and
+  1.64×/2.61× lower TTFT versus a Hugging Face static batch on uniform/mixed
+  workloads — the opposite of what the tiny-model experiment predicted, which is why
+  both are in the repository."
 
 Not defensible, and therefore never written: any GPU speedup ratio, any comparison
 against vLLM, any "production-ready" claim.

@@ -1,0 +1,27 @@
+experiment: serving
+model:
+  vocab_size: 151936
+  hidden_size: 896
+  num_layers: 24
+  num_attention_heads: 14
+  num_kv_heads: 2
+  head_dim: 64
+  intermediate_size: 4864
+  max_position_embeddings: 131072
+  rope_theta: 1000000.0
+  rms_norm_eps: 1.0e-06
+  tie_word_embeddings: true
+  attention_bias: true
+  o_proj_bias: false
+  mlp_bias: false
+  hidden_act: silu
+model_name: Qwen2-0.5B
+dtype: float32
+device: cpu
+num_requests: 4
+prompt_len: 128
+output_len: 16
+max_num_seqs: 4
+block_size: 16
+hf_path: models/Qwen2-0.5B
+seed: 0

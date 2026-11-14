@@ -111,16 +111,20 @@ SDPA is 1.4–3.6× faster than eager on CPU and 5.0–6.7× on MPS for prefill,
 measured small shapes favour eager (512-token decode: 0.044 vs 0.049 ms). Prefill is
 compute-bound, decode is bandwidth-bound.
 
-**Serving vs Hugging Face** (identical weights, `docs/experiments/serving.md`):
-HF wins the uniform simultaneous workload (3 330 vs 2 105 tok/s); on mixed lengths the
-engine halves TTFT (17.8 vs 34.6 ms) at equal throughput (1 506 vs 1 537 tok/s).
+**Serving vs Hugging Face** (identical weights):
+on the tiny model HF wins the uniform workload (3 330 vs 2 105 tok/s) and the engine
+halves TTFT on mixed lengths (17.8 vs 34.6 ms) at equal throughput
+([serving.md](docs/experiments/serving.md)). **On the real Qwen2-0.5B checkpoint the
+engine wins both**: 1.04× throughput and 1.64× lower TTFT on uniform prompts, 1.44×
+throughput and **2.61× lower TTFT** on mixed lengths
+([serving-qwen2.md](docs/experiments/serving-qwen2.md)).
 
 **Parity**: Qwen2-0.5B logits match Hugging Face exactly — `max |Δlogit| = 0.0`
 (fp32, CPU); greedy tokens identical over 16 steps
 ([docs/experiments/hf-parity.md](docs/experiments/hf-parity.md)).
 
-**Not measured**: CUDA numbers (no GPU was available for this run), the Triton kernel
-on real hardware, and fp16/BF16 behaviour. Those paths are implemented, tested by
+**Not measured**: CUDA numbers (no GPU was available), the Triton kernel on real
+hardware, and fp16/BF16 behaviour. Those paths are implemented, tested by
 marker, and one script away — no CUDA speedup is claimed anywhere in this repository.
 
 

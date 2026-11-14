@@ -25,7 +25,8 @@ from raw data at any time.
 | `2026-11-11/attention` | Apple M5 | CPU | kernel-only matrix |
 | `2026-11-11/attention_mps` | Apple M5 | MPS | kernel-only matrix |
 | `2026-11-11/scheduler` | Apple M5 | CPU | serial/static/continuous × concurrency |
-| `2026-11-11/serving` | Apple M5 | CPU | ours vs Hugging Face, identical weights |
+| `2026-11-11/serving` | Apple M5 | CPU | ours vs Hugging Face, identical weights (tiny model) |
+| `2026-11-14/serving_qwen2_cpu` | Apple M5 | CPU | ours vs Hugging Face, real Qwen2-0.5B weights, fp32 |
 
 Plots present in this dataset: `kv_cache/` (latency vs prompt length, output 32),
 `attention/` (kernel latency per shape, prefill), `scheduler/` (throughput vs
