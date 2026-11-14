@@ -66,6 +66,44 @@ Workloads, all requests arriving at t = 0:
 | static | 4 | 561 | 249.1 ms | 2.99 ms | 456.2 ms | 0.34 | 3 569 tokens |
 | continuous | 4 | **579** | 238.5 ms | 2.90 ms | 441.8 ms | 0.35 | 3 569 tokens |
 
+## Staggered arrivals (the case static batching cannot handle)
+
+Arrival patterns matter more than any other variable here. Two more datasets, same
+model, same workload shapes, concurrency fixed at 4:
+
+```bash
+uv run python benchmarks/bench_scheduler.py --device cpu --arrival poisson \
+    --poisson-mean-ms 80 --concurrency 4 \
+    --workloads short-in-short-out,mixed --experiment-name scheduler_poisson
+uv run python benchmarks/bench_scheduler.py --device cpu --arrival interval \
+    --interval-ms 80 --concurrency 4 \
+    --workloads short-in-short-out,mixed --experiment-name scheduler_interval
+```
+
+Data: `results/2026-11-14/scheduler_poisson/`, `results/2026-11-14/scheduler_interval/`.
+
+### Poisson arrivals (mean gap 80 ms)
+
+| workload | mode | wall ms | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV |
+|---|---|---|---|---|---|---|---|
+| short | serial | 699.2 | 366 | 166.4 ms | 2.57 ms | 337.5 ms | 0.44 |
+| short | static | 584.7 | 438 | 57.0 ms | 4.17 ms | 255.7 ms | 0.34 |
+| short | **continuous** | **468.7** | **546** | **8.0 ms** | 4.27 ms | **164.6 ms** | **0.15** |
+| mixed | serial | 1 229.0 | 208 | 122.5 ms | 2.92 ms | 439.4 ms | 0.50 |
+| mixed | static | 1 332.8 | 192 | 190.1 ms | 4.30 ms | 476.4 ms | 0.50 |
+| mixed | **continuous** | **1 120.2** | **229** | **63.2 ms** | 7.49 ms | **413.4 ms** | **0.38** |
+
+### Fixed interval arrivals (one request every 80 ms)
+
+| workload | mode | wall ms | tok/s | TTFT P50 | TPOT P50 | E2E P95 | fairness CV |
+|---|---|---|---|---|---|---|---|
+| short | serial | 712.7 | 359 | 39.5 ms | 2.62 ms | 146.7 ms | 0.16 |
+| short | static | 737.3 | 347 | 43.4 ms | 2.73 ms | 171.7 ms | 0.23 |
+| short | **continuous** | **653.3** | **392** | **7.0 ms** | 3.37 ms | **123.2 ms** | **0.09** |
+| mixed | serial | 1 003.3 | 255 | 156.7 ms | 2.98 ms | 409.2 ms | 0.43 |
+| mixed | static | 1 227.5 | 209 | 276.9 ms | 5.00 ms | 614.3 ms | 0.45 |
+| mixed | **continuous** | **854.2** | **300** | **43.7 ms** | 9.46 ms | **387.7 ms** | **0.31** |
+
 ## Interpretation
 
 1. **Batching is the dominant effect for short prompts**: 4-way concurrency moves
@@ -89,14 +127,26 @@ Workloads, all requests arriving at t = 0:
    batching — is the limiting factor there.
 6. **Padding waste is visible and attributed**: mixed-length batches at concurrency 4
    waste 3 569 padded tokens (right padding), recorded in `raw.csv` for every run.
-7. **Scheduler overhead is 0.6–4.5% of step time** on CPU and grows with batch size;
+7. **With staggered arrivals, continuous batching wins every metric** — and static
+   batching becomes *worse than serial* on mixed lengths: 209 vs 255 tok/s and
+   TTFT 277 ms vs 157 ms (interval), 192 vs 208 tok/s and TTFT 190 vs 123 ms
+   (Poisson). The mechanism is visible in the code: a static batch is admitted once and
+   holds its KV blocks until everyone finishes, so requests that arrive after the batch
+   started cannot be admitted, and the batch pays right-padding for lengths it cannot
+   correct. Continuous batching reaches 43.7 ms TTFT (interval, mixed) against
+   serial's 156.7 ms — a 3.6× improvement that no uniform-arrival experiment shows.
+8. **TPOT is the price of that TTFT**: continuous batching's TPOT is higher (9.46 vs
+   2.98 ms on mixed/interval) because more requests share each decode step. This is the
+   central trade-off of batching and it is reported, not hidden.
+9. **Scheduler overhead is 0.6–4.5% of step time** on CPU and grows with batch size;
    it is the bookkeeping cost that paged KV requires, not the bottleneck at this scale.
 
 ## Limitations
 
-* All requests arrive at t = 0. Staggered arrivals would favour continuous batching
-  much more strongly (static cannot backfill); the driver supports
-  `WorkloadRequest.arrival_ms` but this matrix did not use it.
+* The simultaneous-arrival matrix above is the easy case for static batching; the two
+  staggered datasets are the complementary half and both are reported.
+* Arrivals are resolved at step boundaries, so the effective arrival granularity is one
+  scheduling step (~2–5 ms on CPU). Sub-step arrival jitter cannot be represented.
 * The mixed workload has only 4 requests, so mode differences there are close to the
   measurement floor.
 * One repeat per configuration — each run is a whole workload, and the per-request rows
@@ -107,9 +157,10 @@ Workloads, all requests arriving at t = 0:
 
 ## Conclusion
 
-Continuous batching delivers the best throughput and tail latency once requests differ
-in length or arrival time (579 vs 561 tok/s on mixed; 182 vs 175 tok/s and 704 vs
-729 ms P95 on long prompts), while static batching ties it on the degenerate
-uniform-and-simultaneous workload. Under long prompts the bottleneck moves to prefill,
-where concurrency trades TTFT for throughput — the case that motivates chunked
-prefill.
+Static batching ties continuous batching only on the degenerate workload where every
+request has the same shape and arrives at the same instant (2 450 vs 2 366 tok/s). As
+soon as arrivals are staggered — the normal case for a server — continuous batching
+wins throughput, TTFT and tail latency, and static batching degrades to *worse than
+serial* on mixed lengths (209 vs 255 tok/s, TTFT 277 vs 157 ms). Under long prompts the
+bottleneck moves to prefill, where concurrency trades TTFT for throughput — the case
+that motivates chunked prefill.

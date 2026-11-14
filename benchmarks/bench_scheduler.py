@@ -40,7 +40,12 @@ from mini_llm_infra.request import SamplingParams  # noqa: E402
 from mini_llm_infra.utils.device import resolve_device  # noqa: E402
 from mini_llm_infra.utils.seed import set_seed  # noqa: E402
 from mini_llm_infra.utils.stats import summarize  # noqa: E402
-from workloads import Workload, scheduling_matrix  # noqa: E402
+from workloads import (  # noqa: E402
+    Workload,
+    poisson_workload,
+    scheduling_matrix,
+    staggered_workload,
+)
 
 BLOCK_SIZE = 16
 
@@ -88,6 +93,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--concurrency", default=None, help="comma separated, e.g. 1,4,8")
     parser.add_argument("--attention-backend", default="eager")
     parser.add_argument("--workloads", default=None, help="comma separated subset of workload names")
+    parser.add_argument(
+        "--arrival",
+        default="simultaneous",
+        choices=["simultaneous", "interval", "poisson"],
+        help="arrival pattern; 'simultaneous' keeps every request at t=0",
+    )
+    parser.add_argument("--interval-ms", type=float, default=100.0)
+    parser.add_argument("--poisson-mean-ms", type=float, default=100.0)
     args = parser.parse_args(argv)
 
     set_seed(args.seed)
@@ -113,6 +126,13 @@ def main(argv: list[str] | None = None) -> int:
         workloads = [workload for workload in workloads if workload.name in wanted]
     if args.quick:
         workloads = workloads[:2]
+    if args.arrival == "interval":
+        workloads = [staggered_workload(workload, args.interval_ms) for workload in workloads]
+    elif args.arrival == "poisson":
+        workloads = [
+            poisson_workload(workload, args.poisson_mean_ms, seed=args.seed + index)
+            for index, workload in enumerate(workloads)
+        ]
 
     config = {
         "experiment": "scheduler",
@@ -121,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
         "modes": modes,
         "concurrency": list(concurrency_levels),
         "workloads": [workload.describe() for workload in workloads],
+        "arrival": args.arrival,
+        "interval_ms": args.interval_ms,
+        "poisson_mean_ms": args.poisson_mean_ms,
         "block_size": BLOCK_SIZE,
         "attention_backend": args.attention_backend,
         "seed": args.seed,

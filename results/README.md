@@ -27,6 +27,8 @@ from raw data at any time.
 | `2026-11-11/scheduler` | Apple M5 | CPU | serial/static/continuous × concurrency |
 | `2026-11-11/serving` | Apple M5 | CPU | ours vs Hugging Face, identical weights (tiny model) |
 | `2026-11-14/serving_qwen2_cpu` | Apple M5 | CPU | ours vs Hugging Face, real Qwen2-0.5B weights, fp32 |
+| `2026-11-14/scheduler_poisson` | Apple M5 | CPU | serial/static/continuous under Poisson arrivals (mean 80 ms) |
+| `2026-11-14/scheduler_interval` | Apple M5 | CPU | same, fixed-interval arrivals (80 ms) |
 
 Plots present in this dataset: `kv_cache/` (latency vs prompt length, output 32),
 `attention/` (kernel latency per shape, prefill), `scheduler/` (throughput vs

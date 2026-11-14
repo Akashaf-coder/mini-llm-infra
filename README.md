@@ -98,13 +98,21 @@ of 3–5 repeats. Raw data: `results/2026-11-11/`. Full analysis:
 | paged, block size 8 | **16** | **0.7%** |
 | paged, block size 64 | **16** | 8.0% |
 
-**Scheduling** (8 requests, all at t=0, `docs/experiments/scheduling.md`):
+**Scheduling** (8 requests, `docs/experiments/scheduling.md`):
 
-| mode | concurrency | tok/s | TTFT P50 | E2E P95 |
+| arrivals | mode | concurrency | tok/s | TTFT P50 |
 |---|---|---|---|---|
-| serial | 1 | 984 | 114 ms | 249 ms |
-| static | 4 | **2 450** | 35.7 ms | **104 ms** |
-| continuous | 4 | 2 366 | **35.1 ms** | 108 ms |
+| all at t=0 | serial | 1 | 984 | 114 ms |
+| all at t=0 | static | 4 | **2 450** | 35.7 ms |
+| all at t=0 | continuous | 4 | 2 366 | **35.1 ms** |
+| Poisson 80 ms | static | 4 | 438 | 57.0 ms |
+| Poisson 80 ms | continuous | 4 | **546** | **8.0 ms** |
+| interval 80 ms (mixed) | static | 4 | 209 | 277 ms |
+| interval 80 ms (mixed) | continuous | 4 | **300** | **43.7 ms** |
+
+Static batching ties continuous batching only when every request has the same shape and
+arrives at the same instant; with staggered arrivals it falls to *below serial* on
+mixed lengths (209 vs 255 tok/s), because it cannot backfill and pays padding.
 
 **Attention kernels** (kernel-only, `docs/experiments/attention-backends.md`):
 SDPA is 1.4–3.6× faster than eager on CPU and 5.0–6.7× on MPS for prefill, but two

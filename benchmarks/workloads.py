@@ -209,6 +209,49 @@ def burst_workload(
     )
 
 
+def with_arrivals(workload: Workload, offsets_ms: list[float]) -> Workload:
+    """Return a copy of ``workload`` with new arrival offsets (one per request)."""
+    if len(offsets_ms) != len(workload.requests):
+        raise ValueError(f"got {len(offsets_ms)} arrival offsets for {len(workload.requests)} requests")
+    if any(offset < 0 for offset in offsets_ms):
+        raise ValueError("arrival offsets must be non-negative")
+    requests = [
+        WorkloadRequest(
+            prompt_token_ids=request.prompt_token_ids,
+            arrival_ms=float(offset),
+            max_new_tokens=request.max_new_tokens,
+            label=request.label,
+        )
+        for request, offset in zip(workload.requests, offsets_ms, strict=True)
+    ]
+    return Workload(
+        name=workload.name,
+        requests=requests,
+        seed=workload.seed,
+        metadata={**workload.metadata, "arrival_pattern": "custom"},
+    )
+
+
+def staggered_workload(workload: Workload, interval_ms: float) -> Workload:
+    """Requests arrive one every ``interval_ms`` (fixed interval)."""
+    if interval_ms < 0:
+        raise ValueError(f"interval_ms must be >= 0, got {interval_ms}")
+    offsets = [index * interval_ms for index in range(len(workload.requests))]
+    staggered = with_arrivals(workload, offsets)
+    staggered.metadata["arrival_pattern"] = f"interval({interval_ms}ms)"
+    return staggered
+
+
+def poisson_workload(workload: Workload, mean_interval_ms: float, seed: int = 0) -> Workload:
+    """Requests arrive according to a seeded Poisson process."""
+    offsets = poisson_arrivals(
+        num_requests=len(workload.requests), mean_interval_ms=mean_interval_ms, seed=seed
+    )
+    poisson = with_arrivals(workload, offsets)
+    poisson.metadata["arrival_pattern"] = f"poisson(mean={mean_interval_ms}ms)"
+    return poisson
+
+
 def kv_cache_matrix(
     *,
     prompt_lens: tuple[int, ...] = (128, 512, 1024, 2048),

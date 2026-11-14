@@ -151,6 +151,7 @@ kept in its own directory and never merged with CPU or CUDA.
 | long prompt | prefill compute | 2048-token prefill = 150 ms; decode 1.6 ms/token |
 | decode, long context, cached | KV read bandwidth (and gather when paged) | TPOT flat, paged 5–15% slower |
 | many concurrent short requests | batching / admission policy | 984 → 2 366–2 450 tok/s at conc 4 |
+| staggered arrivals | admission policy (backfill) | continuous 44 ms TTFT vs static 277 ms |
 | long prompts + many requests | prefill scheduling (chunking absent) | throughput 150→182 tok/s only |
 
 ## 5. Limitations (all measured or explicitly unmeasured)
@@ -165,7 +166,8 @@ kept in its own directory and never merged with CPU or CUDA.
    (`serving-qwen2.md`) closes this gap for the serving conclusion, not for the
    scheduling matrix.
 6. Single repeat per scheduling/serving configuration (per-request rows do give a
-   distribution, but run-to-run variance is not characterised).
+   distribution, but run-to-run variance is not characterised). The staggered-arrival
+   datasets are single runs as well.
 7. No vLLM/SGLang comparison; Hugging Face is the only external baseline.
 8. Triton kernel covers decode only; prefill falls back to eager and is counted.
 
@@ -211,6 +213,9 @@ Defensible phrasing:
   1.64×/2.61× lower TTFT versus a Hugging Face static batch on uniform/mixed
   workloads — the opposite of what the tiny-model experiment predicted, which is why
   both are in the repository."
+* "Measured that static batching falls behind even serial execution once requests
+  arrive with gaps (209 vs 255 tok/s), and that continuous batching cuts TTFT from
+  157 ms to 44 ms on staggered mixed-length traffic."
 
 Not defensible, and therefore never written: any GPU speedup ratio, any comparison
 against vLLM, any "production-ready" claim.
