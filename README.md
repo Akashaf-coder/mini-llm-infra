@@ -105,14 +105,16 @@ of 3–5 repeats. Raw data: `results/2026-11-11/`. Full analysis:
 | all at t=0 | serial | 1 | 984 | 114 ms |
 | all at t=0 | static | 4 | **2 450** | 35.7 ms |
 | all at t=0 | continuous | 4 | 2 366 | **35.1 ms** |
-| Poisson 80 ms | static | 4 | 438 | 57.0 ms |
-| Poisson 80 ms | continuous | 4 | **546** | **8.0 ms** |
-| interval 80 ms (mixed) | static | 4 | 209 | 277 ms |
-| interval 80 ms (mixed) | continuous | 4 | **300** | **43.7 ms** |
+| Poisson 10 ms | static | 4 | 1 714 | 29.7 ms |
+| Poisson 10 ms | continuous | 4 | 1 670 | **25.8 ms** |
+| interval 10 ms (mixed) | static | 4 | 546 | 212.9 ms |
+| interval 10 ms (mixed) | continuous | 4 | **680** | **72.3 ms** |
 
-Static batching ties continuous batching only when every request has the same shape and
-arrives at the same instant; with staggered arrivals it falls to *below serial* on
-mixed lengths (209 vs 255 tok/s), because it cannot backfill and pays padding.
+Static batching ties continuous batching only when every request has the same shape,
+arrives at the same instant and the server is underloaded. On staggered mixed-length
+traffic it falls *below serial* (546 vs 550 tok/s, TTFT 213 vs 133 ms) because it cannot
+backfill and pays padding; continuous batching reaches 680 tok/s and 72 ms TTFT on the
+same trace.
 
 **Attention kernels** (kernel-only, `docs/experiments/attention-backends.md`):
 SDPA is 1.4–3.6× faster than eager on CPU and 5.0–6.7× on MPS for prefill, but two

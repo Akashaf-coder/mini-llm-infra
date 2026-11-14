@@ -1,0 +1,54 @@
+experiment: scheduler
+model:
+  vocab_size: 1024
+  hidden_size: 128
+  num_layers: 4
+  num_attention_heads: 8
+  num_kv_heads: 2
+  head_dim: 16
+  intermediate_size: 256
+  max_position_embeddings: 8192
+  rope_theta: 10000.0
+  rms_norm_eps: 1.0e-06
+  tie_word_embeddings: false
+  attention_bias: true
+  o_proj_bias: false
+  mlp_bias: false
+  hidden_act: silu
+dtype: float32
+modes:
+- serial
+- static
+- continuous
+concurrency:
+- 4
+workloads:
+- name: short-in-short-out
+  num_requests: 8
+  seed: 0
+  prompt_len_min: 128
+  prompt_len_max: 128
+  prompt_len_mean: 128.0
+  output_len_min: 32
+  output_len_max: 32
+  total_prompt_tokens: 1024
+  total_output_tokens: 256
+  arrival_pattern: poisson(mean=10.0ms)
+- name: mixed
+  num_requests: 8
+  seed: 0
+  prompt_len_min: 52
+  prompt_len_max: 984
+  prompt_len_mean: 478.375
+  output_len_min: 32
+  output_len_max: 32
+  total_prompt_tokens: 3827
+  total_output_tokens: 256
+  arrival_pattern: poisson(mean=10.0ms)
+arrival: poisson
+interval_ms: 100.0
+poisson_mean_ms: 10.0
+block_size: 16
+attention_backend: eager
+seed: 0
+device: cpu

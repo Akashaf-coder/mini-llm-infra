@@ -93,6 +93,23 @@ prompts (2048 → 32) the bottleneck moves to prefill and concurrency buys only
 batching's fairness CV reaches 0.00 there because everyone finishes at once; its E2E
 P95 is the worst. Finishing together is not fairness.
 
+Staggered arrivals are where the comparison stops being close
+(`results/2026-11-14/scheduler_{poisson,interval,poisson_light}`):
+
+| arrivals | workload | serial | static | continuous |
+|---|---|---|---|---|
+| Poisson 10 ms | short | 937 tok/s, TTFT 105 ms | 1 714 tok/s, 30 ms | 1 670 tok/s, **26 ms** |
+| Poisson 10 ms | mixed | 568 tok/s, TTFT 118 ms | 509 tok/s, **212 ms** | **776 tok/s, 34 ms** |
+| interval 10 ms | mixed | 550 tok/s, TTFT 133 ms | 546 tok/s, **213 ms** | **680 tok/s, 72 ms** |
+| Poisson 80 ms | mixed | 300 tok/s, TTFT 39 ms | 281 tok/s, 68 ms | 302 tok/s, **18 ms** |
+
+Two things follow. First, static batching falls **below serial** on mixed lengths
+(509 vs 568 tok/s; TTFT 212 vs 118 ms) because it cannot backfill and pads to its
+longest member. Second, the effect is **load-dependent**: when requests arrive 80 ms
+apart the server is underloaded, all modes reach the same throughput regime, and static
+even has the lowest short-prompt TTFT (2.9 ms). Both regimes are in the repository,
+because quoting only the overloaded one would overstate the mechanism.
+
 ### 3.4 Attention backends: SDPA wins almost everywhere, but not everywhere
 
 Kernel-only, CPU (`docs/experiments/attention-backends.md`):

@@ -8,7 +8,7 @@ committed next to it. If a number is not in `results/`, it is not in a report.
 |---|---|---|---|
 | [kv-cache.md](kv-cache.md) | does a KV cache pay off, and how much memory does it cost | `results/2026-11-11/kv_cache/` | Mac CPU + MPS measured; CUDA pending |
 | [paged-kv.md](paged-kv.md) | contiguous reservation vs fixed-size paging | `results/2026-11-11/paged_kv/` | Mac CPU simulation |
-| [scheduling.md](scheduling.md) | serial vs static vs continuous batching, simultaneous and staggered arrivals | `results/2026-11-11/scheduler/`, `results/2026-11-14/scheduler_{poisson,interval}/` | Mac CPU |
+| [scheduling.md](scheduling.md) | serial vs static vs continuous batching, simultaneous and staggered arrivals | `results/2026-11-11/scheduler/`, `results/2026-11-14/scheduler_{poisson,interval,poisson_light}/` | Mac CPU |
 | [attention-backends.md](attention-backends.md) | eager vs SDPA (vs Triton on CUDA) | `results/2026-11-11/attention/`, `attention_mps/` | Mac CPU + MPS; Triton pending |
 | [serving.md](serving.md) | tiny model vs Hugging Face, identical weights | `results/2026-11-11/serving/` | Mac CPU; CUDA pending |
 | [serving-qwen2.md](serving-qwen2.md) | **Qwen2-0.5B** vs Hugging Face, identical weights | `results/2026-11-14/serving_qwen2_cpu/` | Mac CPU; CUDA pending |
