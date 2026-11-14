@@ -31,9 +31,9 @@ def _check(workload: Workload, vocab_size: int = VOCAB) -> None:
 
 def test_every_generator_stays_in_vocabulary() -> None:
     _check(fixed_workload(num_requests=3, prompt_len=16, output_len=4, vocab_size=VOCAB))
-    _check(uniform_workload(
-        num_requests=3, prompt_len_range=(4, 20), output_len_range=(1, 5), vocab_size=VOCAB
-    ))
+    _check(
+        uniform_workload(num_requests=3, prompt_len_range=(4, 20), output_len_range=(1, 5), vocab_size=VOCAB)
+    )
     _check(mixed_workload(num_requests=4, short=(4, 8), long=(16, 24), vocab_size=VOCAB))
     _check(burst_workload(num_requests=4, prompt_len_range=(4, 16), vocab_size=VOCAB))
 

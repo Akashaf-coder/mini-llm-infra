@@ -37,6 +37,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/python examples/generate_tiny.py      # tiny model, greedy generation
 ```
 
+> On Apple Silicon `--device auto` picks MPS. For this 0.8 M-parameter model MPS is
+> **slower** than CPU (per-op launch overhead dominates — measured in
+> `docs/experiments/kv-cache.md`), so pass `--device cpu` for reference numbers.
+
 Real model (≈1 GB download, needs network):
 
 ```bash

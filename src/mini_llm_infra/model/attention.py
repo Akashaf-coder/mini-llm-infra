@@ -155,9 +155,7 @@ class DecoderLayer(nn.Module):
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
-        self.self_attn = Attention(
-            config, layer_idx, rope, backend, device=device, dtype=dtype
-        )
+        self.self_attn = Attention(config, layer_idx, rope, backend, device=device, dtype=dtype)
         self.mlp = MLP(
             config.hidden_size,
             config.intermediate_size,
