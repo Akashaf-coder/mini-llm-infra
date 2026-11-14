@@ -38,9 +38,35 @@ from mini_llm_infra.utils.seed import set_seed  # noqa: E402
 from workloads import fixed_workload, mixed_workload  # noqa: E402
 
 
-def build_hf_model(model_config, adapter: Qwen2Adapter, device: str, dtype, weights):
-    """Build an HF Qwen2 model with the engine's weights (identical parameters)."""
+def build_hf_model(
+    model_config,
+    adapter: Qwen2Adapter,
+    device: str,
+    dtype,
+    *,
+    weights=None,
+    hf_path: str | None = None,
+):
+    """Build the HF baseline with *identical* weights to the engine model.
+
+    Two routes exist because the two model sources differ:
+
+    * ``--hf-path``: engine weights came from the checkpoint, so load the HF model
+      from the same directory — identity by construction, no state-dict round trip.
+    * tiny random config: HF has no checkpoint, so build the architecture from
+      ``Qwen2Config`` and load the engine's state dict (converted by the adapter).
+    """
     from transformers import AutoModelForCausalLM, Qwen2Config  # noqa: PLC0415
+
+    if hf_path is not None:
+        return (
+            AutoModelForCausalLM.from_pretrained(hf_path, dtype=dtype, attn_implementation="eager")
+            .to(device=device)
+            .eval()
+        )
+
+    if weights is None:
+        raise ValueError("build_hf_model needs either hf_path or weights")
 
     hf_config = Qwen2Config(
         vocab_size=model_config.vocab_size,
@@ -56,8 +82,7 @@ def build_hf_model(model_config, adapter: Qwen2Adapter, device: str, dtype, weig
         hidden_act=model_config.hidden_act,
     )
     model = AutoModelForCausalLM.from_config(hf_config, attn_implementation="eager")
-    state = weights
-    missing, unexpected = model.load_state_dict(state, strict=False)
+    missing, unexpected = model.load_state_dict(weights, strict=False)
     if missing or unexpected:
         raise RuntimeError(
             f"HF baseline load mismatch: missing={list(missing)[:5]} unexpected={list(unexpected)[:5]}"
@@ -161,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         model_name = raw.get("name", "tiny")
         hf_state = adapter.to_hf_state_dict(model)
 
-    model.eval() if hasattr(model, "eval") else None
+    model.eval()
 
     config = {
         "experiment": "serving",
@@ -275,7 +300,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.skip_hf:
             continue
         try:
-            hf_model = build_hf_model(model_config, adapter, str(device), dtype, weights=hf_state)
+            hf_model = build_hf_model(
+                model_config,
+                adapter,
+                str(device),
+                dtype,
+                weights=hf_state,
+                hf_path=args.hf_path,
+            )
         except Exception as exc:  # pragma: no cover - HF API drift
             print(f"  HF baseline unavailable: {exc}")
             suite.record_failure(
