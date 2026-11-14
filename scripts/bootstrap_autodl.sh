@@ -63,6 +63,9 @@ mkdir -p results
 .venv/bin/python scripts/check_env.py --device cuda --nvidia-smi --output results/env.json
 echo "fingerprint written to results/env.json"
 
+echo "== 4b/7 preflight (fail fast, before the expensive suites) =="
+.venv/bin/python scripts/preflight_gpu.py --require-cuda
+
 if [ "${SKIP_TESTS}" -eq 0 ]; then
   echo "== 5/7 CPU test suite =="
   .venv/bin/python -m pytest -m "not gpu" -q

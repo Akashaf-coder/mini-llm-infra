@@ -155,7 +155,10 @@ REPEAT=30 bash scripts/run_gpu_benchmarks.sh    # all five experiments
 ```
 
 `bootstrap_autodl.sh` is idempotent and refuses to run without `nvidia-smi`, so it
-cannot silently produce fake CUDA numbers on a CPU box. See
+cannot silently produce fake CUDA numbers on a CPU box. It runs
+`scripts/preflight_gpu.py --require-cuda` before the test suites: GPU visible,
+benchmarks dispatch, GPU tests collect, shell scripts parse, disk free. The same
+preflight runs on a laptop (`--skip-tests`) as part of the CPU suite. See
 [docs/benchmark_methodology.md](docs/benchmark_methodology.md) §7 for the sync
 checklist.
 

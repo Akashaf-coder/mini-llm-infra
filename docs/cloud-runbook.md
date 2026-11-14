@@ -39,6 +39,15 @@ The script:
 If step 5 fails, stop. A GPU host with failing GPU tests must not produce benchmark
 data.
 
+The bootstrap also runs `scripts/preflight_gpu.py --require-cuda` right after the
+fingerprint: it checks that the GPU is visible, the benchmarks dispatch, the GPU tests
+collect, the shell scripts parse and there is enough disk — so a broken image fails in
+seconds instead of after a 20-minute benchmark run. Run it manually at any time:
+
+```bash
+uv run python scripts/preflight_gpu.py --require-cuda
+```
+
 ## 3. Formal benchmark run
 
 ```bash

@@ -1,7 +1,7 @@
 # Thin wrappers only; the real logic lives in scripts/ and benchmarks/.
 PY := .venv/bin/python
 
-.PHONY: help install test test-gpu lint type fmt bench-cpu bench-mps env clean
+.PHONY: help install test test-gpu lint type fmt bench-cpu bench-mps env preflight clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed 's/:.*## / -> /'
@@ -27,6 +27,9 @@ type:  ## mypy
 
 env:  ## environment fingerprint
 	$(PY) scripts/check_env.py --device auto
+
+preflight:  ## check the repo is ready for a CUDA benchmark run (works on a laptop)
+	$(PY) scripts/preflight_gpu.py
 
 bench-cpu:  ## Mac CPU experiments (writes results/)
 	$(PY) benchmarks/bench_kv_cache.py --device cpu --repeat 3 --prompt-lens 128,512,1024,2048 --output-lens 32,128
