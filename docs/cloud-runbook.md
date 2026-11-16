@@ -16,8 +16,49 @@ is the exact sequence to follow.
 1. Pick an image with a CUDA 12.x driver and Python ≥ 3.10 (AutoDL images ship a
    working `torch`; we reinstall into a private venv anyway).
 2. Prefer a persistent data disk; put `models/` and `results/` there if the instance
-   is ephemeral.
+   is ephemeral (AutoDL: `/root/autodl-tmp`, wiped-free across restarts, unlike the
+   system disk).
 3. Note the GPU model in your experiment log — it goes into `environment.json`.
+
+## 1b. Mainland China (AutoDL) specifics
+
+Three things behave differently behind the GFW, and all three are handled by one flag:
+
+```bash
+bash scripts/bootstrap_autodl.sh --mirror cn --with-model
+```
+
+| Problem | What `--mirror cn` does |
+|---|---|
+| `huggingface.co` times out | sets `HF_ENDPOINT=https://hf-mirror.com` (also honoured by `scripts/download_model.py`) |
+| `uv python install` pulls from GitHub | sets `UV_PYTHON_INSTALL_MIRROR` to the NJU mirror of python-build-standalone |
+| PyPI is slow (`torch` is ~2.5 GB) | sets `UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple` |
+
+Existing environment variables always win, so a host with its own mirror keeps it.
+`--dry-run` prints the whole plan without changing anything (works on a laptop).
+
+**No-GPU ("无卡") mode.** Renting a GPU by the hour while downloading torch is
+wasteful. In the platform's CPU-only mode, install and download first, then switch the
+instance to a GPU:
+
+```bash
+bash scripts/bootstrap_autodl.sh --setup-only --mirror cn --with-model
+# ... switch to a GPU instance / enable the GPU ...
+bash scripts/bootstrap_autodl.sh --skip-tests --with-model   # fingerprint + preflight
+REPEAT=30 bash scripts/run_gpu_benchmarks.sh
+```
+
+**Uploading the code.** These rental hosts usually have no repository remote. From the
+laptop:
+
+```bash
+git archive --format=tar.gz --prefix=mini-llm-infra/ -o /tmp/mini-llm-infra.tar.gz HEAD
+# then upload that 0.5 MB file (JupyterLab "Upload", or scp) to /root/autodl-tmp
+tar xzf mini-llm-infra.tar.gz -C /root/autodl-tmp
+```
+
+Keep the working copy on the persistent data disk (`/root/autodl-tmp`, `/workspace`,
+`~/autodl-tmp`) — the system disk is wiped with the instance on AutoDL.
 
 ## 2. Get the code and bootstrap
 
@@ -71,7 +112,9 @@ Rules enforced by the script and by convention:
 ```bash
 uv run python scripts/plot_results.py --results-dir results/<date>/kv_cache \
     --metric latency_ms --x prompt_len --group cache_backend
-rsync -av results/ you@laptop:~/mini-llm-infra/results/
+tar czf results.tar.gz results/          # small: the whole dataset is ~1 MB
+# from the laptop:
+scp -r root@<host>:/root/autodl-tmp/mini-llm-infra/results/ ./results/
 ```
 
 Sync `results/` (raw.csv included) before shutting down. `models/` and `.cache/` are

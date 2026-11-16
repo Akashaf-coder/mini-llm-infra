@@ -160,9 +160,13 @@ Each run writes `results/<date>/<experiment>/{config.yaml,environment.json,raw.c
 ```bash
 # on a fresh Linux + NVIDIA instance (AutoDL or any CUDA host)
 git clone <this repo> && cd mini-llm-infra
-bash scripts/bootstrap_autodl.sh --with-model   # uv + deps + fingerprint + CPU & GPU tests
-REPEAT=30 bash scripts/run_gpu_benchmarks.sh    # all five experiments
+bash scripts/bootstrap_autodl.sh --with-model             # uv + deps + fingerprint + CPU & GPU tests
+bash scripts/bootstrap_autodl.sh --mirror cn --with-model  # same, behind the GFW
+REPEAT=30 bash scripts/run_gpu_benchmarks.sh              # all five experiments
 ```
+
+`--setup-only` installs without touching the GPU (for the platform's CPU-only "no card"
+mode), and `--dry-run` prints the plan without changing anything.
 
 `bootstrap_autodl.sh` is idempotent and refuses to run without `nvidia-smi`, so it
 cannot silently produce fake CUDA numbers on a CPU box. It runs

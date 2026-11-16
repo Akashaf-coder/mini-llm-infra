@@ -113,6 +113,36 @@ def test_project_configs_parse() -> None:
             SchedulerConfig.from_dict(raw["scheduler"])
 
 
+def test_bootstrap_dry_run_succeeds_and_touches_nothing(tmp_path: Path) -> None:
+    """--dry-run must be safe on any machine, including one without a GPU."""
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "bootstrap_autodl.sh"), "--mirror", "cn", "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        cwd=REPO_ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "HF_ENDPOINT=https://hf-mirror.com" in result.stdout
+    assert "[dry-run]" in result.stdout
+    assert "fingerprint written" not in result.stdout, "dry-run must not claim side effects"
+
+
+def test_bootstrap_accepts_setup_only_and_mirror_in_both_forms() -> None:
+    for extra in (["--mirror", "cn", "--setup-only"], ["--mirror=cn", "--setup-only"]):
+        result = subprocess.run(
+            ["bash", str(REPO_ROOT / "scripts" / "bootstrap_autodl.sh"), *extra, "--dry-run"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+            cwd=REPO_ROOT,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "setup-only" in result.stdout
+
+
 def test_preflight_passes_without_cuda() -> None:
     result = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts" / "preflight_gpu.py"), "--skip-tests"],
