@@ -52,6 +52,13 @@ deleting *tracked* files counts as a modification. The source code itself matche
 recorded commit `f4d5e75`; the rerun was made precisely to replace those files. This is
 verifiable with `git log --stat` and `git show f4d5e75 -- results/`.
 
+## Commit hashes in this dataset
+
+`environment.json` records the commit that produced each run. That history is preserved
+as committed — it is deliberately *not* rewritten to change authorship — so every hash
+still resolves locally and on the remote. See
+[`docs/decisions/0007-authorship-and-history.md`](../docs/decisions/0007-authorship-and-history.md).
+
 ## Missing dataset: CUDA
 
 No NVIDIA GPU was available when this dataset was produced, so there are **no CUDA
