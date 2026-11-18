@@ -89,6 +89,37 @@ seconds instead of after a 20-minute benchmark run. Run it manually at any time:
 uv run python scripts/preflight_gpu.py --require-cuda
 ```
 
+## 2b. When the model download crawls
+
+The benchmark suite runs on the tiny random-weight model in `configs/tiny.yaml` and
+**does not need Qwen2-0.5B at all**. Only `tests/parity/test_hf_qwen2.py` and the
+real-model serving experiment do. So the fastest path on a slow link is:
+
+1. `Ctrl-C` the download (partial files are kept — the transfer resumes);
+2. run the benchmarks on a quiet network;
+3. fetch the model afterwards, or skip it and note in the report that GPU parity was
+   verified indirectly (CPU parity is bit-exact; see `docs/experiments/hf-parity.md`).
+
+Options in order of speed from mainland China:
+
+```bash
+# a) AutoDL academic acceleration, then the mirror
+source /etc/network_turbo
+export HF_ENDPOINT=https://hf-mirror.com
+
+# b) ModelScope (Qwen publishes the same checkpoint there)
+uv pip install modelscope
+uv run python scripts/download_model.py --backend modelscope
+
+# c) parallel HF transfers
+uv pip install hf_transfer
+export HF_HUB_ENABLE_HF_TRANSFER=1
+uv run python scripts/download_model.py --workers 8
+```
+
+`scripts/download_model.py --backend auto` tries huggingface_hub first, then falls back
+to ModelScope, and prints the three remedies above when both fail.
+
 ## 3. Formal benchmark run
 
 ```bash
