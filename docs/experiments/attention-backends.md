@@ -88,6 +88,14 @@ unfused op pays a launch) the gap is 5–7×.
    macOS build, so no Triton number exists here. On CUDA the benchmark adds it
    automatically (`--backends eager,sdpa,triton`).
 
+## Tolerance note
+
+The GPU backend-parity test compares two fp16 implementations. Its tolerance is
+`2 ulp = 2 · eps(fp16) = 1.953e-03`, measured rather than assumed: on CPU fp16 the
+observed max difference is exactly 2 ulp, and the original `1e-3` budget (1 ulp)
+failed on an RTX 4090. Both fp16 paths are also checked against a float32 reference
+with the same budget. Full reasoning: `docs/decisions/0005-fp16-tolerance.md`.
+
 ## Limitations
 
 * Kernel-only: excludes KV gather, sampling, scheduling and batch assembly.

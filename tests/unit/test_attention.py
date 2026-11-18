@@ -146,6 +146,52 @@ def test_sdpa_matches_eager(q_len: int, kv_len: int, q_lens: list[int], kv_lens:
     assert torch.allclose(eager_out, sdpa_out, rtol=1e-5, atol=1e-6)
 
 
+# fp16 parity is checked on CPU as well, so the backend tolerance is exercised by the
+# default suite instead of only on a GPU host. Budget and derivation:
+# docs/decisions/0005-fp16-tolerance.md (4 ulp; CPU observes 2 ulp).
+FP16_EPS = torch.finfo(torch.float16).eps
+FP16_ULP_BUDGET = 4.0
+FP16_ATOL = FP16_ULP_BUDGET * FP16_EPS
+FP16_RTOL = FP16_ULP_BUDGET * FP16_EPS
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
+def test_sdpa_matches_eager_in_float16(seed: int) -> None:
+    """Two fp16 reduction orders may differ by up to ~2 ulp; both must match fp32.
+
+    Basis: docs/decisions/0005-fp16-tolerance.md (measured max 2 ulp = 1.953e-03).
+    """
+    torch.manual_seed(seed)
+    q = torch.randn(2, 8, 4, 64, dtype=torch.float16)
+    k = torch.randn(2, 4, 4, 64, dtype=torch.float16)
+    v = torch.randn(2, 4, 4, 64, dtype=torch.float16)
+    meta = _metadata([4, 4], [4, 4])
+    eager = EagerAttentionBackend().forward(q, k, v, metadata=meta, scale=64**-0.5)
+    sdpa = SDPAAttentionBackend().forward(q, k, v, metadata=meta, scale=64**-0.5)
+    reference = EagerAttentionBackend().forward(
+        q.float(), k.float(), v.float(), metadata=meta, scale=64**-0.5
+    )
+
+    relative_l2 = torch.linalg.vector_norm(sdpa.float() - eager.float()) / torch.linalg.vector_norm(
+        eager.float()
+    )
+    assert relative_l2 < 1e-2, f"sdpa/eager relative L2 error {relative_l2.item():.3e} is not rounding"
+
+    pairs = (
+        ("sdpa vs eager", sdpa, eager),
+        ("eager fp16 vs fp32", eager, reference),
+        ("sdpa fp16 vs fp32", sdpa, reference),
+    )
+    for label, actual, expected in pairs:
+        diff = (actual.float() - expected.float()).abs()
+        budget = FP16_ATOL + FP16_RTOL * expected.float().abs()
+        assert bool((diff <= budget).all()), (
+            f"{label}: max |diff| = {diff.max().item():.3e} "
+            f"({diff.max().item() / FP16_EPS:.1f} ulp), "
+            f"violations={(diff > budget).sum().item()}/{diff.numel()}"
+        )
+
+
 def test_additive_mask_uses_min_and_none_fast_path() -> None:
     q_lens = torch.tensor([1, 1])
     kv_lens = torch.tensor([5, 5])
