@@ -105,6 +105,37 @@ def run_ours(engine: InferenceEngine, workload, tokenizer=None) -> list:
     )
 
 
+def warm_engine(engine: InferenceEngine) -> None:
+    """Exercise the real prefill+decode path once so module loading is not measured.
+
+    A plain matmul warmup is not enough: the first SDPA call at a given shape triggers
+    cuDNN/cuBLAS workspace setup, which cost 1.5 s on the first measured request of the
+    GPU run -- all of it landing inside TTFT.
+    """
+    engine.reset()
+    engine.generate(
+        [
+            GenerateRequest(
+                prompt=[1, 2, 3, 4, 5, 6, 7, 8],
+                sampling_params=SamplingParams(max_new_tokens=2),
+                request_id="warm",
+            )
+        ]
+    )
+    engine.reset()
+
+
+@torch.inference_mode()
+def warm_hf(hf_model, *, batch: int, seq_len: int, device: str) -> None:
+    """One prefill + one decode at the workload's shape, then discard the result."""
+    batch = max(1, min(batch, 8))
+    ids = torch.randint(1, 1000, (batch, seq_len), device=device)
+    out = hf_model(input_ids=ids, use_cache=True)
+    tokens = out.logits[:, -1].argmax(dim=-1, keepdim=True)
+    hf_model(input_ids=tokens, past_key_values=out.past_key_values, use_cache=True)
+    synchronize(device)
+
+
 @torch.inference_mode()
 def run_hf(hf_model, workload, *, device: str, pad_token_id: int = 0) -> dict[str, float]:
     """Greedy static-batch generation with the HF KV cache."""
@@ -269,7 +300,23 @@ def main(argv: list[str] | None = None) -> int:
     print(f"device={device} dtype={dtype} model={model_name} attention={attention_backend}")
     print(f"{'workload':<10}{'impl':<18}{'req':>4}{'wall ms':>10}{'tok/s':>9}{'ttft ms':>9}{'e2e p95':>9}")
 
+    hf_model = None
+    if not args.skip_hf:
+        try:
+            hf_model = build_hf_model(
+                model_config,
+                adapter,
+                str(device),
+                dtype,
+                weights=hf_state,
+                hf_path=args.hf_path,
+            )
+        except Exception as exc:  # pragma: no cover - HF API drift
+            print(f"  HF baseline unavailable: {exc}")
+            suite.record_failure(str(exc), phase="serving", backend="hf-transformers", label="hf-build")
+
     for workload in workloads:
+        longest_prompt = max(request.prompt_len for request in workload.requests)
         # Rebuild the engine per workload so neither side inherits a warm cache; the
         # device warmup above already paid the one-off CUDA/cuBLAS cost.
         engine = InferenceEngine.from_config(
@@ -281,6 +328,9 @@ def main(argv: list[str] | None = None) -> int:
             batching_mode="continuous",
             attention_backend=attention_backend,
         )
+        warm_engine(engine)
+        if hf_model is not None:
+            warm_hf(hf_model, batch=len(workload.requests), seq_len=longest_prompt, device=str(device))
         outputs = run_ours(engine, workload, tokenizer)
         wall_ms = max((out.metrics.e2e_ms or 0.0) for out in outputs)
         tokens = sum(len(out.output_token_ids) for out in outputs)
@@ -313,22 +363,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{(np.median(ttfts) if ttfts else 0):>9.1f}{(np.percentile(e2es, 95) if e2es else 0):>9.1f}"
         )
 
-        if args.skip_hf:
-            continue
-        try:
-            hf_model = build_hf_model(
-                model_config,
-                adapter,
-                str(device),
-                dtype,
-                weights=hf_state,
-                hf_path=args.hf_path,
-            )
-        except Exception as exc:  # pragma: no cover - HF API drift
-            print(f"  HF baseline unavailable: {exc}")
-            suite.record_failure(
-                str(exc), phase="serving", backend="hf-transformers", label=f"{workload.name}-hf"
-            )
+        if hf_model is None:
             continue
         result = run_hf(hf_model, workload, device=str(device))
         suite.record(

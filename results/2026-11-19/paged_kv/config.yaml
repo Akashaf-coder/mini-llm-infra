@@ -1,0 +1,53 @@
+experiment: paged_kv
+block_sizes:
+- 8
+- 16
+- 32
+- 64
+capacity_tokens: 8192
+max_num_seqs: 16
+workloads:
+- name: fixed
+  num_requests: 16
+  seed: 1
+  prompt_len_min: 256
+  prompt_len_max: 256
+  prompt_len_mean: 256.0
+  output_len_min: 32
+  output_len_max: 32
+  total_prompt_tokens: 4096
+  total_output_tokens: 512
+- name: uniform
+  num_requests: 16
+  seed: 2
+  prompt_len_min: 34
+  prompt_len_max: 1023
+  prompt_len_mean: 514.6875
+  output_len_min: 19
+  output_len_max: 64
+  total_prompt_tokens: 8235
+  total_output_tokens: 640
+- name: mixed
+  num_requests: 16
+  seed: 3
+  prompt_len_min: 38
+  prompt_len_max: 988
+  prompt_len_mean: 422.3125
+  output_len_min: 32
+  output_len_max: 32
+  total_prompt_tokens: 6757
+  total_output_tokens: 512
+- name: burst
+  num_requests: 16
+  seed: 4
+  prompt_len_min: 113
+  prompt_len_max: 492
+  prompt_len_mean: 307.0
+  output_len_min: 32
+  output_len_max: 32
+  total_prompt_tokens: 4912
+  total_output_tokens: 512
+  burst_fraction: 0.7
+  trickle_interval_ms: 50.0
+device: cuda
+seed: 0

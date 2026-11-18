@@ -1,0 +1,36 @@
+experiment: attention
+device: cuda
+dtype: float16
+backends:
+- eager
+- sdpa
+- triton
+seq_lens:
+- 128
+- 512
+- 1024
+- 2048
+shapes:
+- label: mha-h4-d64
+  heads: 4
+  kv_heads: 4
+  head_dim: 64
+- label: gqa-h8-kv2-d64
+  heads: 8
+  kv_heads: 2
+  head_dim: 64
+- label: gqa-h8-kv1-d128
+  heads: 8
+  kv_heads: 1
+  head_dim: 128
+batch_size: 1
+warmup: 10
+repeat: 30
+sdpa_dispatch:
+  device: cuda
+  dtype: float16
+  torch_version: 2.15.0+cu132
+  cuda_flash_available: true
+  cuda_mem_efficient_available: true
+  cuda_math_available: true
+seed: 0
