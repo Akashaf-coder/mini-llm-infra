@@ -105,7 +105,7 @@ def run_ours(engine: InferenceEngine, workload, tokenizer=None) -> list:
     )
 
 
-def warm_engine(engine: InferenceEngine) -> None:
+def warm_engine(engine: InferenceEngine, *, batch: int, seq_len: int) -> None:
     """Exercise the real prefill+decode path once so module loading is not measured.
 
     A plain matmul warmup is not enough: the first SDPA call at a given shape triggers
@@ -116,10 +116,11 @@ def warm_engine(engine: InferenceEngine) -> None:
     engine.generate(
         [
             GenerateRequest(
-                prompt=[1, 2, 3, 4, 5, 6, 7, 8],
+                prompt=[(index % 1000) + 1] * seq_len,
                 sampling_params=SamplingParams(max_new_tokens=2),
-                request_id="warm",
+                request_id=f"warm-{index}",
             )
+            for index in range(max(1, min(batch, 8)))
         ]
     )
     engine.reset()
@@ -196,6 +197,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prompt-len", type=int, default=128)
     parser.add_argument("--output-len", type=int, default=32)
     parser.add_argument("--max-num-seqs", type=int, default=4)
+    parser.add_argument(
+        "--max-num-batched-tokens",
+        type=int,
+        default=None,
+        help="engine token budget; defaults to max(2048, longest_prompt * max_num_seqs) "
+        "so the whole batch can be prefilled in one step, as the HF baseline does",
+    )
     parser.add_argument("--skip-hf", action="store_true")
     parser.add_argument(
         "--attention-backend",
@@ -230,31 +238,6 @@ def main(argv: list[str] | None = None) -> int:
     # HF's SDPA would confound two variables.
     attention_backend = args.attention_backend or ("sdpa" if device.type == "cuda" else "eager")
     warmup_device(str(device))
-
-    config = {
-        "experiment": "serving",
-        "model": model_config.to_dict(),
-        "model_name": model_name,
-        "dtype": dtype_label(dtype),
-        "device": str(device),
-        "num_requests": args.num_requests,
-        "prompt_len": args.prompt_len,
-        "output_len": args.output_len,
-        "max_num_seqs": args.max_num_seqs,
-        "block_size": 16,
-        "hf_path": args.hf_path,
-        "attention_backend": attention_backend,
-        "seed": args.seed,
-    }
-    suite = BenchmarkSuite(
-        name=suite_name("serving", args),
-        config=config,
-        device=str(device),
-        out_root=args.out_root,
-        model_name=model_name,
-        dtype=dtype_label(dtype),
-        persist=not args.no_write,
-    )
 
     workloads = [
         fixed_workload(
@@ -292,9 +275,39 @@ def main(argv: list[str] | None = None) -> int:
         backend="paged",
         device=str(device),
     )
+    # A budget of `longest_prompt + 1` lets exactly one prompt in per step, which
+    # serialises prefill while the HF baseline prefills the whole batch at once -- that
+    # is a configuration artefact, not a property of continuous batching.
+    budget = args.max_num_batched_tokens or max(2048, longest_prompt * args.max_num_seqs)
     scheduler_config = SchedulerConfig(
         max_num_seqs=args.max_num_seqs,
-        max_num_batched_tokens=max(256, longest_prompt + 1),
+        max_num_batched_tokens=budget,
+    )
+
+    config = {
+        "experiment": "serving",
+        "model": model_config.to_dict(),
+        "model_name": model_name,
+        "dtype": dtype_label(dtype),
+        "device": str(device),
+        "num_requests": args.num_requests,
+        "prompt_len": args.prompt_len,
+        "output_len": args.output_len,
+        "max_num_seqs": args.max_num_seqs,
+        "max_num_batched_tokens": budget,
+        "block_size": 16,
+        "hf_path": args.hf_path,
+        "attention_backend": attention_backend,
+        "seed": args.seed,
+    }
+    suite = BenchmarkSuite(
+        name=suite_name("serving", args),
+        config=config,
+        device=str(device),
+        out_root=args.out_root,
+        model_name=model_name,
+        dtype=dtype_label(dtype),
+        persist=not args.no_write,
     )
 
     print(f"device={device} dtype={dtype} model={model_name} attention={attention_backend}")
@@ -328,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
             batching_mode="continuous",
             attention_backend=attention_backend,
         )
-        warm_engine(engine)
+        warm_engine(engine, batch=len(workload.requests), seq_len=longest_prompt)
         if hf_model is not None:
             warm_hf(hf_model, batch=len(workload.requests), seq_len=longest_prompt, device=str(device))
         outputs = run_ours(engine, workload, tokenizer)
