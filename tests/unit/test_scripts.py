@@ -129,6 +129,41 @@ def test_bootstrap_dry_run_succeeds_and_touches_nothing(tmp_path: Path) -> None:
     assert "fingerprint written" not in result.stdout, "dry-run must not claim side effects"
 
 
+def test_bootstrap_reuses_an_existing_venv_instead_of_recreating_it() -> None:
+    """`uv venv` prompts (and wipes torch) when .venv exists; the script must not call it.
+
+    Regression: the first AutoDL run re-created the venv, throwing away a good torch
+    install and re-downloading 2.5 GB; with no TTY it would hang on the prompt forever.
+    """
+    assert (REPO_ROOT / ".venv" / "bin" / "python").exists(), "test needs the dev venv"
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "bootstrap_autodl.sh"), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        cwd=REPO_ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "reusing existing .venv" in result.stdout
+    assert "[dry-run] uv venv" not in result.stdout
+
+
+def test_bootstrap_warns_when_no_package_mirror_is_configured() -> None:
+    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts" / "bootstrap_autodl.sh"), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "no package mirror configured" in result.stdout
+
+
 def test_bootstrap_accepts_setup_only_and_mirror_in_both_forms() -> None:
     for extra in (["--mirror", "cn", "--setup-only"], ["--mirror=cn", "--setup-only"]):
         result = subprocess.run(

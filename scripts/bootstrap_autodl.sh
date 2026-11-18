@@ -97,9 +97,19 @@ if [ "${DRY_RUN}" -eq 1 ] || [ ! -x "${TOOLCHAIN}/bin/uv" ]; then
 fi
 run uv --version
 run uv python install "${PYTHON_VERSION}"
-run uv venv --python "${PYTHON_VERSION}" .venv
+# Never re-create an existing venv: `uv venv` prompts (and then wipes torch) when
+# `.venv` is present, which re-downloads 2.5 GB and blocks forever without a TTY.
+if [ -x .venv/bin/python ]; then
+  echo "  reusing existing .venv ($(.venv/bin/python -V 2>&1))"
+else
+  run uv venv --python "${PYTHON_VERSION}" .venv
+fi
 
 echo "== 3/7 dependencies (dev + cuda) =="
+if [ "${MIRROR}" != "cn" ] && [ -z "${UV_DEFAULT_INDEX:-}" ] && [ -z "${UV_INDEX_URL:-}" ]; then
+  echo "  NOTE: no package mirror configured. From mainland China this step downloads"
+  echo "        ~2.5 GB from pypi.org; cancel (Ctrl-C) and re-run with --mirror cn if slow."
+fi
 # Triton is a Linux-only extra; on other platforms this command still succeeds.
 run uv pip install --python .venv/bin/python -e ".[dev,cuda]"
 if [ "${DRY_RUN}" -eq 0 ]; then
