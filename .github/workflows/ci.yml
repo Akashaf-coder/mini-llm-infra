@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu:
+    name: lint, types, CPU tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Sync dependencies (the command the README documents)
+        run: uv sync --extra dev
+
+      - name: Verify the installed environment
+        run: |
+          uv run python -c "import torch, sys; print('python', sys.version.split()[0]); print('torch', torch.__version__); print('cuda available', torch.cuda.is_available())"
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Format check
+        run: uv run ruff format --check .
+
+      - name: Types
+        run: uv run mypy
+
+      - name: CPU / MPS test suite (GPU-marked tests are deselected)
+        run: uv run pytest -m "not gpu" -q --timeout=180
+
+      - name: End-to-end smoke (tiny model, no downloads)
+        run: uv run python examples/generate_tiny.py --max-new-tokens 8
+
+      - name: Check that the GPU suite still collects
+        run: uv run pytest -m gpu --collect-only -q
