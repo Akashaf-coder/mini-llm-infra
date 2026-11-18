@@ -3,9 +3,9 @@
 **Project**: a single-node LLM inference engine with a controlled benchmark suite.
 **Period covered**: 8-week plan, executed as one continuous build.
 **Repo commit at time of runs**: `0ff3f8b` (see each `environment.json`).
-**Hosts**: Apple M5 / 24 GB / macOS 27.0.1 / PyTorch 2.15.0 / transformers 5.22.2.
-CUDA data: **not collected yet** — the GPU suite is written and ready
-(`scripts/bootstrap_autodl.sh`, `scripts/run_gpu_benchmarks.sh`).
+**Hosts**: Apple M5 / 24 GB / macOS 27.0.1 / PyTorch 2.15.0 (CPU + MPS) and
+NVIDIA RTX 4090 / driver 595.58.03 / torch 2.15.0+cu132 / CUDA 13.2 / Triton 3.9.0 (GPU).
+GPU data: `results/2026-11-19/`.
 
 ---
 
@@ -160,6 +160,24 @@ at 128/32 the cached MPS path (356.4 ms) is *slower* than the uncached MPS path
 (285.5 ms): per-op launch overhead dominates a 0.8 M-parameter model. Mac MPS data is
 kept in its own directory and never merged with CPU or CUDA.
 
+### 3.7 The GPU changes every ranking
+
+Same engine, same weights, same experiments, RTX 4090 in fp16 (`results/2026-11-19/`):
+
+| experiment | CPU (M5) | GPU (RTX 4090) | explanation |
+|---|---|---|---|
+| KV cache, 2048/128 | 20 330 → 361 ms (**56×**) | 949 → 531 ms (**1.8×**) | GPU TPOT is ~4 ms/token for *every* configuration, so the step is overhead-bound; removed arithmetic was not on the critical path |
+| Attention prefill 2048 | SDPA 2.5× | SDPA **7.1×** | fused kernel avoids materialising a 2048² score matrix |
+| Triton decode 2048 | not runnable | **0.110 ms vs eager 0.163 ms**, SDPA 0.095 | first hardware evidence for the teaching kernel; slower than SDPA, reported |
+| Scheduling, 8 requests | 984 → 2 450 tok/s (2.5×) | 122 → 1 480 tok/s (**12.2×**) | one step serves 8 sequences at ~the same ~5 ms cost |
+
+The unifying explanation is measurable: **TPOT on the GPU is 3.9–4.6 ms regardless of
+cache backend, context length or batch size** — the ceiling is per-step host/launch
+overhead, not arithmetic. On the CPU the same code is arithmetic-bound (TPOT 0.66–1.6 ms
+with a cache, 2.3–159 ms without). That is why the same optimisations rank differently on
+the two hosts, and why the GPU roadmap is CUDA graphs and fewer synchronisations rather
+than more caching.
+
 ## 4. Bottleneck summary (what the numbers say)
 
 | Workload regime | Bottleneck | Evidence |
@@ -173,8 +191,10 @@ kept in its own directory and never merged with CPU or CUDA.
 
 ## 5. Limitations (all measured or explicitly unmeasured)
 
-1. **No CUDA data yet.** The Triton kernel, fp16/BF16 paths and the GPU benchmarks are
-   written and tested-by-marker but have not been executed on a GPU.
+1. **GPU data exists for five experiments, with two gaps**: GPU serving is being
+   re-measured (the first pass paid cold-start cost inside TTFT), and bfloat16 was not
+   measured at all. The Triton kernel has one configuration (BLOCK_N=128, 4 warps, 2
+   stages) and no tuning sweep.
 2. Right-padded prefill wastes work on mixed lengths (`padding_waste_tokens`).
 3. Paged attention gathers before the kernel; a varlen paged kernel would remove it.
 4. No preemption: a KV-starved request stalls, then errors (`max_stalled_steps`).

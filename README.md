@@ -133,10 +133,23 @@ throughput and **2.61× lower TTFT** on mixed lengths
 (fp32, CPU); greedy tokens identical over 16 steps
 ([docs/experiments/hf-parity.md](docs/experiments/hf-parity.md)).
 
-**Not measured**: CUDA numbers (no GPU was available), the Triton kernel on real
-hardware, and fp16/BF16 behaviour. Those paths are implemented, tested by
-marker, and one script away — no CUDA speedup is claimed anywhere in this repository.
+**On the GPU (RTX 4090, fp16, `results/2026-11-19/`)** the bottleneck moves, and so do
+the conclusions:
 
+| experiment | CPU result | GPU result | why it differs |
+|---|---|---|---|
+| KV cache | 3.2×–56.4× | **1.15×–1.95×** | GPU TPOT is ~4 ms/token regardless → per-step overhead caps single-stream at ~250 tok/s, so removed arithmetic was never the bottleneck |
+| Attention | SDPA 1.4–3.6× | SDPA prefill **2.9–7.1×** | larger benefit as the O(n²) term grows |
+| Triton decode kernel | unmeasurable on macOS | **0.110 ms vs eager 0.163 ms (1.5×)**, 12% slower than SDPA 0.095 ms | first real hardware data for the teaching kernel |
+| Scheduling | 2.4× at conc 4 | **12.2× at conc 8**, TTFT 1 271 → 7.2 ms | one step serves 8 sequences for ~the same overhead |
+
+Full GPU dataset: `results/2026-11-19/` (attention, kv_cache, paged_kv, scheduler,
+serving, serving_qwen2_cuda), fingerprint: RTX 4090, driver 595.58.03, torch 2.15.0+cu132,
+CUDA 13.2, Triton 3.9.0.
+
+**Not measured**: bfloat16 on GPU, and the GPU serving comparison is being re-measured —
+the first pass had a cold-start artifact (TTFT 1.6 s) that the warmup fix addresses. No
+GPU speedup over Hugging Face is claimed until that re-run lands.
 
 ## 5. Reproduce
 

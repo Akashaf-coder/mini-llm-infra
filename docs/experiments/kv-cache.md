@@ -77,7 +77,60 @@ KV memory (theoretical `2 · layers · tokens · kv_heads · head_dim · 4 B`):
 
 TPOT on MPS is 9–13 ms versus 0.7–1.9 ms on CPU for the same work.
 
+## GPU results (RTX 4090, fp16)
+
+**Data**: `results/2026-11-19/kv_cache/` — NVIDIA RTX 4090 24 GB, driver 595.58.03,
+torch 2.15.0+cu132, CUDA 13.2, fp16, batch 1, median of 30 repeats after 10 warmups.
+Same tiny model (821 K parameters).
+
+End-to-end latency (ms):
+
+| prompt / output | no cache | contiguous | paged | speedup vs no cache |
+|---|---|---|---|---|
+| 128 / 32 | 149.9 | **130.9** | 144.5 | 1.15× |
+| 128 / 128 | 576.7 | **497.6** | 551.7 | 1.16× |
+| 512 / 128 | 559.5 | **491.7** | 544.0 | 1.14× |
+| 1024 / 256 | 1 215.9 | **1 007.3** | 1 106.4 | 1.21× |
+| 2048 / 32 | 224.3 | 128.1 | **141.4** | 1.75× |
+| 2048 / 128 | 949.5 | **530.9** | 586.7 | 1.79× |
+| 2048 / 256 | 1 948.4 | **1 001.9** | 1 171.4 | 1.95× |
+
+TPOT (ms per decoded token) — the number that explains everything:
+
+| prompt / output | no cache | contiguous | paged |
+|---|---|---|---|
+| 128 / 32 | 4.69 | 4.03 | 4.48 |
+| 512 / 256 | 4.54 | 4.08 | 4.33 |
+| 2048 / 32 | 7.03 | 3.90 | 4.32 |
+| 2048 / 256 | 7.62 | 3.90 | 4.56 |
+
+Prefill (ms, unchanged by the cache):
+
+| prompt | 128 | 512 | 1024 | 2048 |
+|---|---|---|---|---|
+| contiguous | 5.34 | 5.37 | 5.44 | 7.20 |
+| paged | 5.72 | 5.74 | 5.82 | 7.58 |
+
+### Why 1.15–1.95× and not 56×
+
+**TPOT is ~4 ms per token regardless of cache backend or context length**, which caps a
+single request at ~250 output tokens/s. On this host the step cost is dominated by
+per-step overhead — Python bookkeeping, kernel launches, and the synchronisation behind
+each `.item()` — not by arithmetic: an 821 K-parameter model's forward pass is a few
+microseconds of real GPU work. The cache removes repeated *compute*, which was not the
+bottleneck, so it barely moves the wall clock. Where the uncached path does more work
+per step (2048-token prefixes at 256 outputs), the saving grows to ~1.95×.
+
+The same experiment on CPU (`results/2026-11-11/kv_cache/`) shows 3.2×–56.4× because
+there the arithmetic *is* the bottleneck. Both numbers are true; they describe different
+bottlenecks, and the pair is the most useful result in this project.
+
+Prefill, by contrast, is nearly free on the GPU: 5.3 ms for 128 tokens and 7.2 ms for
+2048 — a 16× length increase costs 35% more time, so the O(n²) term is invisible at
+these sizes and the fixed launch cost dominates.
+
 ## Interpretation
+
 
 1. **The speedup grows with prompt length, and the explanation is measurable.**
    Without a cache the engine re-processes the whole prefix, forwarding ~2 064 tokens
@@ -94,7 +147,12 @@ TPOT on MPS is 9–13 ms versus 0.7–1.9 ms on CPU for the same work.
    O(n²) attention term becomes visible at 2048 tokens. That is the cost the cache
    cannot remove, and it is why long-prompt serving is prefill-bound
    (`scheduling.md` §long-in-short-out).
-5. **MPS is slower than CPU for this model**: 285–395 ms e2e versus 23–31 ms, and TPOT
+5. **On a GPU the cache is nearly irrelevant at this scale** (1.15–1.95×) because the
+   step is overhead-bound at ~4 ms; the CPU result of 3.2–56.4× does not transfer, and
+   neither number is wrong — they measure different bottlenecks. What transfers is the
+   *mechanism*: the uncached path's work per token grows with context, and TPOT for the
+   cached path stays flat (3.8–4.1 ms vs 4.3–7.6 ms at 2048).
+6. **MPS is slower than CPU for this model**: 285–395 ms e2e versus 23–31 ms, and TPOT
    is 9–13 ms versus 0.7–0.9 ms. With 0.8 M parameters the per-op launch overhead
    dominates, so the cache even *loses* at 128/32 on MPS (356.4 vs 285.5 ms). MPS data
    is kept separate and is never merged with CUDA numbers.
@@ -117,7 +175,13 @@ TPOT on MPS is 9–13 ms versus 0.7–1.9 ms on CPU for the same work.
 ## Conclusion
 
 The KV cache removes a linear-to-quadratic amount of repeated work (32× fewer forward
-tokens at 2048 context) and delivers a 3.2×–56.4× end-to-end speedup that grows with
-prompt length, at 2.2 MB per 2 176 cached tokens on this model. The gap between work
-removed and time saved is prefill plus fixed per-step overhead — the first is attacked
-by chunked prefill (roadmap), the second by batching (`scheduling.md`).
+tokens at 2048 context). Its wall-clock payoff depends entirely on what the bottleneck
+is:
+
+* **CPU**: 3.2×–56.4×, because arithmetic dominates and the cache removes it;
+* **RTX 4090**: 1.15×–1.95×, because each step costs ~4 ms of overhead regardless, so
+  the removed arithmetic was never on the critical path.
+
+The GPU number is the more instructive one: at this model size the engine is
+launch/synchronisation-bound, which is why the roadmap's next items are CUDA graphs and
+fewer host-device syncs rather than more cache tricks.

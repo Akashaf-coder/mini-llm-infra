@@ -88,6 +88,42 @@ unfused op pays a launch) the gap is 5–7×.
    macOS build, so no Triton number exists here. On CUDA the benchmark adds it
    automatically (`--backends eager,sdpa,triton`).
 
+## GPU results (RTX 4090, fp16) — including the Triton kernel
+
+**Data**: `results/2026-11-19/attention/` — RTX 4090, torch 2.15.0+cu132, CUDA 13.2,
+Triton 3.9.0, fp16, batch 1, warmup 10, repeat 30, median across the three shapes
+(`mha-h4-d64`, `gqa-h8-kv2-d64`, `gqa-h8-kv1-d128`).
+
+| phase | seq | eager | sdpa | triton | sdpa vs eager | triton vs eager |
+|---|---|---|---|---|---|---|
+| decode | 128 | 0.155 ms | **0.089 ms** | 0.100 ms | 1.7× | 1.6× |
+| decode | 512 | 0.162 ms | **0.096 ms** | 0.098 ms | 1.7× | 1.7× |
+| decode | 1024 | 0.162 ms | **0.096 ms** | 0.099 ms | 1.7× | 1.6× |
+| decode | 2048 | 0.163 ms | **0.095 ms** | 0.110 ms | 1.7× | 1.5× |
+| prefill | 128 | 0.369 ms | **0.095 ms** | 0.374 ms | 3.9× | — |
+| prefill | 512 | 0.365 ms | **0.101 ms** | 0.350 ms | 3.6× | — |
+| prefill | 1024 | 0.358 ms | **0.123 ms** | 0.359 ms | 2.9× | — |
+| prefill | 2048 | 1.128 ms | **0.160 ms** | 1.126 ms | **7.1×** | — |
+
+Three things worth reading carefully:
+
+1. **The custom Triton kernel is real and it works**: decode at 2048 is 0.110 ms against
+   eager's 0.163 ms (1.5× faster), with numerics verified against eager to 4 ulp
+   (`tests/gpu/test_gpu_paths.py::test_triton_decode_matches_eager`).
+2. **It does not beat PyTorch's fused SDPA** (0.110 vs 0.095 ms). That is the expected
+   outcome for a teaching kernel written in a few dozen lines, and it is reported rather
+   than hidden — the spec explicitly allows a custom kernel to be slower if the reason is
+   explained: no persistent scheduling, no split-K, `repeat_kv` materialises a copy, and
+   the grid is one program per (batch, head) with no KV tiling across programs.
+3. **Prefill is the eager fallback, exactly**: triton's prefill numbers match eager to
+   within noise (0.374 vs 0.369, 1.126 vs 1.128) because the backend delegates prefill to
+   eager by design and counts the fallback. The closeness *is* the evidence that no
+   prefill kernel ran.
+
+SDPA's prefill advantage grows with sequence length (3.9× at 128 → 7.1× at 2048) because
+eager materialises the full score matrix while the fused kernel does not; decode stays at
+a constant ~1.7× because it is bandwidth-bound on the KV read.
+
 ## Tolerance note
 
 The GPU backend-parity test compares two fp16 implementations. Its tolerance is
@@ -100,7 +136,9 @@ with the same budget. Full reasoning: `docs/decisions/0005-fp16-tolerance.md`.
 
 * Kernel-only: excludes KV gather, sampling, scheduling and batch assembly.
 * Batch size 1; larger batches shift the compute/bandwidth balance.
-* CPU/MPS float32 only; fp16/BF16 CUDA paths are covered by tests but not measured.
+* CPU/MPS float32 plus GPU fp16; GPU bfloat16 was not measured.
+* Triton's launch configuration (`BLOCK_N=128`, 4 warps, 2 stages) was not tuned; a
+  sweep is cheap follow-up work, not a claim.
 * Median of 5 on a laptop; treat differences under ~10% as noise (which is exactly
   why the 0.9× rows are flagged rather than claimed as a win for eager).
 * MPS matrix covers 128/512 only.

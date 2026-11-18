@@ -66,6 +66,48 @@ Workloads, all requests arriving at t = 0:
 | static | 4 | 561 | 249.1 ms | 2.99 ms | 456.2 ms | 0.34 | 3 569 tokens |
 | continuous | 4 | **579** | 238.5 ms | 2.90 ms | 441.8 ms | 0.35 | 3 569 tokens |
 
+## GPU results (RTX 4090, fp16)
+
+**Data**: `results/2026-11-19/scheduler/` — same workloads, concurrency 1–16, device
+warmup before the first configuration, fp16.
+
+### short-in-short-out (8 × 128 → 32)
+
+| mode | conc | tok/s | TTFT P50 | TPOT P50 | E2E P95 |
+|---|---|---|---|---|---|
+| serial | 1 | 121.7 | 1 271.0 ms | 5.9 ms | 2 040.0 ms |
+| serial | 8 | 204.2 | 554.2 ms | 4.8 ms | 1 198.2 ms |
+| static | 4 | 758.3 | 92.6 ms | 5.2 ms | 337.3 ms |
+| continuous | 4 | 792.5 | 87.4 ms | 5.0 ms | 322.7 ms |
+| static | 8 | 1 392.6 | 7.5 ms | 5.7 ms | 183.5 ms |
+| continuous | 8 | **1 479.9** | **7.2 ms** | 5.3 ms | 172.6 ms |
+
+### long-in-short-out (4 × 2048 → 32)
+
+| mode | conc | tok/s | TTFT P50 | E2E P95 |
+|---|---|---|---|---|
+| serial | 1 | 206.2 | 244.3 ms | 596.2 ms |
+| static | 4 | 694.3 | 22.5 ms | 183.5 ms |
+| continuous | 4 | **706.9** | **22.2 ms** | **180.3 ms** |
+
+### mixed lengths
+
+| mode | conc | tok/s | TTFT P50 | E2E P95 |
+|---|---|---|---|---|
+| serial | 1 | 209.3 | 541.6 ms | 1 169.0 ms |
+| static | 8 | 1 200.2 | 13.4 ms | 212.8 ms |
+| continuous | 8 | **1 227.7** | **13.2 ms** | **208.0 ms** |
+
+**On the GPU, batching is the lever**: 8-way concurrency takes short-prompt throughput
+from 121.7 to 1 479.9 tok/s (**12.2×**) and TTFT from 1 271 ms to 7.2 ms (176×). The
+mechanism is the per-step overhead measured in `kv-cache.md`: a step costs ~4–5 ms
+whether it serves one sequence or eight, so serving eight is nearly free. Continuous and
+static land within 6% of each other on equal-shape workloads, as on CPU, while
+continuous is ahead on the long-prompt and mixed ones.
+
+Serial-c1's 1.27 s TTFT is queueing, not prefill: eight requests run one at a time at
+~5 ms/token × 32 tokens each.
+
 ## Staggered arrivals (the case static batching cannot handle)
 
 Arrival pattern matters more than any other variable here. Three datasets, same model,
@@ -188,3 +230,7 @@ regime measured (3.2–3.5× better under load, 2.2× better underloaded) at the
 higher TPOT, and it wins throughput whenever the queue is non-trivial. Under long
 prompts the bottleneck moves to prefill, where concurrency trades TTFT for throughput —
 the case that motivates chunked prefill.
+
+The GPU run makes the ordering starker: 12.2× throughput and 176× better TTFT from 8-way
+batching, because per-step cost there is overhead rather than arithmetic. A serving
+engine on a GPU should optimise *number of steps*, not tokens per step.
