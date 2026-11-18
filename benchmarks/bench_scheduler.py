@@ -26,6 +26,7 @@ from common import (  # noqa: E402
     configs_from_yaml,
     dtype_label,
     suite_name,
+    warmup_device,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -159,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         persist=not args.no_write,
     )
 
+    warmup_device(str(device))
     print(f"device={device} dtype={dtype} workloads={[w.name for w in workloads]}")
     header = (
         f"{'workload':<20}{'mode':<12}{'conc':>5}{'wall ms':>10}{'req/s':>8}{'tok/s':>9}"

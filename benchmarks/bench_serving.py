@@ -27,6 +27,7 @@ from common import (  # noqa: E402
     configs_from_yaml,
     dtype_label,
     suite_name,
+    warmup_device,
 )
 from mini_llm_infra.config import CacheConfig, SchedulerConfig  # noqa: E402
 from mini_llm_infra.engine import InferenceEngine  # noqa: E402
@@ -165,6 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-len", type=int, default=32)
     parser.add_argument("--max-num-seqs", type=int, default=4)
     parser.add_argument("--skip-hf", action="store_true")
+    parser.add_argument(
+        "--attention-backend",
+        default=None,
+        help="engine attention backend; defaults to sdpa on CUDA and eager otherwise, "
+        "to match the fused kernels the HF baseline uses",
+    )
     args = parser.parse_args(argv)
 
     set_seed(args.seed)
@@ -188,6 +195,11 @@ def main(argv: list[str] | None = None) -> int:
 
     model.eval()
 
+    # Match the fused kernels the HF baseline uses; comparing our eager path against
+    # HF's SDPA would confound two variables.
+    attention_backend = args.attention_backend or ("sdpa" if device.type == "cuda" else "eager")
+    warmup_device(str(device))
+
     config = {
         "experiment": "serving",
         "model": model_config.to_dict(),
@@ -200,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_num_seqs": args.max_num_seqs,
         "block_size": 16,
         "hf_path": args.hf_path,
+        "attention_backend": attention_backend,
         "seed": args.seed,
     }
     suite = BenchmarkSuite(
@@ -253,10 +266,12 @@ def main(argv: list[str] | None = None) -> int:
         max_num_batched_tokens=max(256, longest_prompt + 1),
     )
 
-    print(f"device={device} dtype={dtype} model={model_name}")
+    print(f"device={device} dtype={dtype} model={model_name} attention={attention_backend}")
     print(f"{'workload':<10}{'impl':<18}{'req':>4}{'wall ms':>10}{'tok/s':>9}{'ttft ms':>9}{'e2e p95':>9}")
 
     for workload in workloads:
+        # Rebuild the engine per workload so neither side inherits a warm cache; the
+        # device warmup above already paid the one-off CUDA/cuBLAS cost.
         engine = InferenceEngine.from_config(
             model_config,
             cache_config,
@@ -264,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             model=model,
             tokenizer=tokenizer,
             batching_mode="continuous",
+            attention_backend=attention_backend,
         )
         outputs = run_ours(engine, workload, tokenizer)
         wall_ms = max((out.metrics.e2e_ms or 0.0) for out in outputs)

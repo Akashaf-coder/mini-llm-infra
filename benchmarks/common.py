@@ -326,6 +326,24 @@ def measure_single(fn, *, device: str, warmup: int, repeat: int) -> list[float]:
     return latencies
 
 
+def warmup_device(device: str, *, iters: int = 3) -> None:
+    """Initialise the CUDA context and cuBLAS before any measurement.
+
+    Without this, the first implementation measured in a process pays context creation,
+    kernel module loading and cuBLAS workspace allocation -- hundreds of milliseconds
+    that look like a 10x throughput difference. On CPU/MPS it is a no-op.
+    """
+    from mini_llm_infra.utils.device import resolve_device, synchronize  # noqa: PLC0415
+
+    device_obj = resolve_device(device)
+    if device_obj.type != "cuda":
+        return
+    a = torch.randn(512, 512, device=device_obj, dtype=torch.float16)
+    for _ in range(iters):
+        a = a @ a
+    synchronize(device_obj)
+
+
 def memory_snapshot(device: str) -> int | None:
     device_obj = resolve_device(device)
     return peak_memory_bytes(device_obj) or current_memory_bytes(device_obj)
