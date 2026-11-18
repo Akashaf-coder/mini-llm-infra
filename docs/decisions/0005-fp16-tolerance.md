@@ -1,4 +1,4 @@
-# 0005 — fp16 backend tolerance is 2 ulp, not 1e-3
+# 0005 — fp16 backend tolerance is 4 ulp, derived rather than guessed
 
 **Status**: accepted (found on a real GPU run, 2026-11-18)
 
@@ -43,9 +43,10 @@ reduction orders over the same 64-wide dot products.
   | softmax `exp` inside a CUDA fused kernel | ≤ ~2 ulp of the probability |
   | two independent reduction orders | ≤ ~1.5 ulp |
 
-  The GPU failure rules out 2 ulp as well: the failing element exceeded
-  `1e-3 + 1e-3·|x|`, which for `|x| ≥ 1` means a difference above 2 ulp. 4 ulp is
-  stated up front instead of being discovered one failed run at a time.
+  The GPU failure also rules out a 2-ulp budget (the value that CPU measurement would
+  suggest): the failing element exceeded `1e-3 + 1e-3·|x|`, which for `|x| ≥ 1` means a
+  difference above 2 ulp. 4 ulp is therefore stated up front with its derivation,
+  instead of being discovered one failed run at a time.
 * A **structural guard** accompanies the tolerance: relative L2 error between the two
   fp16 paths must stay `< 1e-2`, so a gross logic bug cannot hide under rounding slack.
 * Both fp16 paths are additionally checked against a **float32 reference** with the
