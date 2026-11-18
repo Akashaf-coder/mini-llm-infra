@@ -32,6 +32,36 @@ KV cache compare with a Hugging Face static batch using HF's own KV cache?
 | mixed | mini-llm-infra | 85.0 | 1 506 | **17.8 ms** |
 | mixed | hf-transformers | 83.3 | **1 537** | 34.6 ms |
 
+## GPU results (RTX 4090, fp16, fair token budget)
+
+**Data**: `results/2026-11-19/serving/` — 8 requests, 512-token prompts, 128 output
+tokens, `max_num_seqs = 8`, token budget 4096 (the whole batch can prefill in one step,
+as HF does), attention backend SDPA for the engine to match HF's fused kernel, and both
+implementations warmed at the workload's shape before measuring.
+
+| workload | implementation | wall ms | tok/s | TTFT |
+|---|---|---|---|---|
+| fixed | mini-llm-infra | 730 | 1 402 | 9 ms |
+| fixed | hf-transformers | **588** | **1 741** | **6 ms** |
+| mixed | mini-llm-infra | 850 | 1 205 | 7 ms |
+| mixed | hf-transformers | **444** | **2 304** | **4 ms** |
+
+The engine is **1.24× (fixed) and 1.91× (mixed) slower** than HF here — the opposite of
+the CPU result in the section above, and the opposite of the first, mis-configured GPU
+run (5.2× slower) that this run replaces.
+
+### Why the GPU ranking flips
+
+Our step costs **5.7–6.6 ms** on this workload (730 ms / 128 steps). HF's whole batched
+generation costs 588 ms for the same 8×128 tokens, i.e. ~4.6 ms per step for eight
+sequences. The difference is per-step overhead: the engine issues a Python-level loop of
+unfused ops per layer plus a paged gather per layer, while HF runs fused kernels over a
+contiguous cache. At 4090 speeds the arithmetic of an 821 K-parameter model is noise, so
+the overhead is the entire measurement.
+
+On mixed prompts HF pads every request to the longest prompt (256–512) while the engine
+does not, which closes part of the throughput gap but not the step-overhead gap.
+
 ## Interpretation
 
 1. **Uniform + simultaneous: Hugging Face wins by 1.6×** (3 330 vs 2 105 tok/s) and is
@@ -56,8 +86,8 @@ KV cache compare with a Hugging Face static batch using HF's own KV cache?
 ## Limitations
 
 * Tiny random-weight model: per-step host overhead dominates and penalises the more
-  general engine. The Qwen2-0.5B path exists (`--hf-path models/Qwen2-0.5B`) but was
-  not part of this formal run (CPU time budget).
+  general engine. The Qwen2-0.5B path exists and is measured separately
+  (`serving-qwen2.md`) on both CPU and GPU.
 * All requests arrive at t = 0; staggered arrivals would widen the gap in our favour
   and were not measured here.
 * HF's static batch uses left padding, ours right padding — both waste work, differently.

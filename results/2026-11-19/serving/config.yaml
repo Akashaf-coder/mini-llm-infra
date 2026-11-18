@@ -22,6 +22,7 @@ num_requests: 8
 prompt_len: 512
 output_len: 128
 max_num_seqs: 8
+max_num_batched_tokens: 4096
 block_size: 16
 hf_path: null
 attention_backend: sdpa

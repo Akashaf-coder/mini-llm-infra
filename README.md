@@ -147,9 +147,15 @@ Full GPU dataset: `results/2026-11-19/` (attention, kv_cache, paged_kv, schedule
 serving, serving_qwen2_cuda), fingerprint: RTX 4090, driver 595.58.03, torch 2.15.0+cu132,
 CUDA 13.2, Triton 3.9.0.
 
-**Not measured**: bfloat16 on GPU, and the GPU serving comparison is being re-measured —
-the first pass had a cold-start artifact (TTFT 1.6 s) that the warmup fix addresses. No
-GPU speedup over Hugging Face is claimed until that re-run lands.
+**Serving on that GPU (8 requests, fair token budget)**: Hugging Face is faster —
+1.24× on the tiny model and **1.91×/2.05× on Qwen2-0.5B**, with TTFT 2.8–3.1× better. The
+engine's step costs 31.7–35.2 ms for a 24-layer model at batch 8 (~1.3 ms per layer: a
+paged gather plus unfused launches per layer), against HF's ~2.1 ms fused step. That is
+the reverse of the CPU result and it is reported as such
+([serving-qwen2.md](docs/experiments/serving-qwen2.md)).
+
+**Not measured**: GPU bfloat16, GPU percentiles (single repeat), and a Triton kernel
+tuning sweep. No optimisation claims are made beyond the numbers above.
 
 ## 5. Reproduce
 

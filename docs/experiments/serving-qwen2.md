@@ -44,6 +44,40 @@ Derived, same GPU→CPU run:
 | fixed | 1.04× faster | **1.64× lower** |
 | mixed | **1.44× faster** | **2.61× lower** |
 
+## GPU results (RTX 4090, fp16)
+
+**Data**: `results/2026-11-19/serving_qwen2_cuda/` — 8 requests × 256-token prompts,
+64 output tokens, `max_num_seqs = 8`, token budget 3584 (whole batch prefills in one
+step), SDPA on the engine side, both sides warmed at the workload's shape.
+
+| workload | implementation | wall ms | tok/s | TTFT |
+|---|---|---|---|---|
+| fixed | mini-llm-infra | 2 031 | 252 | 55 ms |
+| fixed | hf-transformers | **1 062** | **482** | **20 ms** |
+| mixed | mini-llm-infra | 2 250 | 228 | 61 ms |
+| mixed | hf-transformers | **1 096** | **467** | **20 ms** |
+
+HF is **1.91× (fixed) and 2.05× (mixed) faster** on the GPU, with TTFT 2.8–3.1× better.
+This is the reverse of the CPU result (engine 1.04×/1.44× faster), and both are real.
+
+### The arithmetic that explains it
+
+* Engine: **31.7–35.2 ms per scheduling step** for a 24-layer model at batch 8, i.e.
+  ~1.3–1.5 ms per layer per step.
+* HF: 1 062 ms for 512 generated tokens at batch 8 ≈ **2.1 ms per step**.
+
+Per layer per step, the engine spends its time in: a paged gather that materialises
+`[batch, heads, tokens, head_dim]` for each of 24 layers, `index_copy_` writes into the
+paged pool, and ~10 unfused PyTorch ops per layer launched one by one. HF reads a
+contiguous cache with fused attention and a fraction of the launches. On a 4090 the
+0.5B model's arithmetic is a few hundred microseconds, so overhead *is* the runtime.
+
+That is the honest state of this project on GPU: correct, instrumented, reproducible —
+and about 2× slower than the reference implementation for this model size. The CPU
+numbers and the mechanism measurements are the parts that stand; the GPU throughput is
+behind, and the roadmap names the three fixes (fused paged-attention kernel, CUDA graphs,
+fewer host-device synchronisations).
+
 ## Interpretation
 
 1. **On the real checkpoint the engine wins both workloads**, unlike the 0.8 M-parameter
@@ -68,8 +102,9 @@ Derived, same GPU→CPU run:
 
 ## Limitations
 
-* CPU fp32 only. The CUDA path is implemented and unit-tested but **not** measured; no
-  GPU number exists in this repository.
+* CPU fp32 and GPU fp16 are both measured; GPU bfloat16 is not.
+* The GPU run is a single 8-request workload per case, one repeat — enough to establish
+  the ~2× gap, not enough for percentiles.
 * 4 requests × 16 output tokens, one repeat: enough to separate TTFT (where the effect
   is large) and throughput (where it is 4–44%), not enough for P99 or run-to-run
   variance.

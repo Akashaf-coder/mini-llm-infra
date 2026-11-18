@@ -36,6 +36,21 @@ the *model's own* prefill at the measured shape.
 * Benchmarks that measure several configurations (`bench_scheduler`) also warm up, so
   configuration #1 is not the cold one.
 
+## Outcome (after the fix)
+
+Two re-runs were needed, and the second one found a second defect of the same family:
+
+* device warmup + matched SDPA took the tiny-model gap from 5.2× to ~3×, but TTFT on the
+  first workload stayed at 1 170 ms;
+* the cause was `max_num_batched_tokens = longest_prompt + 1`: with eight 512-token
+  prompts exactly **one** prefill fit per step, so the engine ran ~2 sequences at a time
+  while the HF baseline prefilled all eight in one pass. The budget is now
+  `max(2048, longest_prompt × max_num_seqs)`.
+
+Final, quotable result (unchanged conclusion, corrected magnitude): the engine is
+**1.24× slower on the tiny model** and **1.91×/2.05× slower on Qwen2-0.5B** than HF on
+the GPU, against 1.04×/1.44× *faster* on CPU.
+
 ## Consequences
 
 * Serving numbers from the first GPU pass are kept in the dataset but **are not used for

@@ -170,6 +170,7 @@ Same engine, same weights, same experiments, RTX 4090 in fp16 (`results/2026-11-
 | Attention prefill 2048 | SDPA 2.5× | SDPA **7.1×** | fused kernel avoids materialising a 2048² score matrix |
 | Triton decode 2048 | not runnable | **0.110 ms vs eager 0.163 ms**, SDPA 0.095 | first hardware evidence for the teaching kernel; slower than SDPA, reported |
 | Scheduling, 8 requests | 984 → 2 450 tok/s (2.5×) | 122 → 1 480 tok/s (**12.2×**) | one step serves 8 sequences at ~the same ~5 ms cost |
+| Serving, Qwen2-0.5B, 8 req | engine 1.04×/1.44× **faster** than HF | engine **1.91×/2.05× slower** than HF | the engine's step is 31.7–35.2 ms vs HF's ~2.1 ms: paged gather + unfused launches dominate once arithmetic is nearly free |
 
 The unifying explanation is measurable: **TPOT on the GPU is 3.9–4.6 ms regardless of
 cache backend, context length or batch size** — the ceiling is per-step host/launch
@@ -177,6 +178,11 @@ overhead, not arithmetic. On the CPU the same code is arithmetic-bound (TPOT 0.6
 with a cache, 2.3–159 ms without). That is why the same optimisations rank differently on
 the two hosts, and why the GPU roadmap is CUDA graphs and fewer synchronisations rather
 than more caching.
+
+The GPU serving result deserves to be stated plainly: **on this GPU the engine is about
+2× slower than Hugging Face for a 0.5B model**, while on the CPU it is 1.04–1.44× faster.
+The step-cost breakdown (1.3 ms per layer: gather, scatter, ~10 launches) says the gap is
+engineering, not algorithmic — and it is the honest headline of the GPU work.
 
 ## 4. Bottleneck summary (what the numbers say)
 
