@@ -32,6 +32,10 @@ microseconds. Profiling by inspection found three avoidable costs:
   `repeat_kv` copy), and never materialises a dense KV tensor. Prefill falls back
   to the dense path; prefill still gathers pages.
 * Greedy sampling has a batch fast path: one `argmax` and one host copy per step.
+* `FlatSlotKVCache.write` no longer runs its `.max()`/`.min()` slot-bound check
+  per layer: `AttentionMetadata.prepare` checks `slot_mapping` once per forward
+  and `Attention` passes `validate=False` on the prepared path.  Direct cache
+  API calls still validate by default.
 
 ## Verification and limitations
 

@@ -253,6 +253,8 @@ class SchedulerConfig:
     max_num_seqs: int
     max_num_batched_tokens: int
     policy: SchedulingPolicy = "fcfs"
+    chunked_prefill: bool = False
+    enable_preemption: bool = False
 
     def __post_init__(self) -> None:
         _check_positive_int("max_num_seqs", self.max_num_seqs)

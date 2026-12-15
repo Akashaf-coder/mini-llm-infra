@@ -29,7 +29,7 @@ PYTHON_SCRIPTS = [
     "preflight_gpu.py",
     "tune_triton_kernel.py",
 ]
-SHELL_SCRIPTS = ["bootstrap_autodl.sh", "run_gpu_benchmarks.sh"]
+SHELL_SCRIPTS = ["bootstrap_autodl.sh", "run_gpu_benchmarks.sh", "run_all_p0_p1_p2.sh"]
 
 
 @pytest.mark.parametrize("script", PYTHON_SCRIPTS)

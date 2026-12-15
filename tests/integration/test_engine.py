@@ -22,6 +22,8 @@ def _engine(
     mode: str = "continuous",
     backend: str = "paged",
     max_stalled_steps: int = 4,
+    chunked_prefill: bool = False,
+    enable_preemption: bool = False,
 ) -> InferenceEngine:
     if backend == "contiguous":
         cache_config = CacheConfig(
@@ -43,7 +45,10 @@ def _engine(
             max_num_seqs=max_num_seqs,
         )
     scheduler_config = SchedulerConfig(
-        max_num_seqs=max_num_seqs, max_num_batched_tokens=max_num_batched_tokens
+        max_num_seqs=max_num_seqs,
+        max_num_batched_tokens=max_num_batched_tokens,
+        chunked_prefill=chunked_prefill,
+        enable_preemption=enable_preemption,
     )
     return InferenceEngine.from_config(
         model_config,
@@ -248,3 +253,49 @@ def test_metrics_are_consistent(tiny_model: CausalLMModel, tiny_config: ModelCon
     assert metrics.e2e_ms >= metrics.ttft_ms
     assert metrics.queue_wait_ms is not None and metrics.queue_wait_ms >= 0
     assert metrics.decode_steps >= 3
+
+
+def test_chunked_prefill_matches_unchunked_generation(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    prompts = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15]]
+    params = SamplingParams(max_new_tokens=4)
+    requests = [
+        GenerateRequest(prompt=prompt, sampling_params=params, request_id=f"r{i}")
+        for i, prompt in enumerate(prompts)
+    ]
+    baseline = _engine(tiny_config, tiny_model, num_blocks=16, max_num_batched_tokens=128)
+    expected = {out.request_id: out.output_token_ids for out in baseline.generate(requests)}
+    chunked = _engine(
+        tiny_config,
+        tiny_model,
+        num_blocks=16,
+        max_num_batched_tokens=4,
+        chunked_prefill=True,
+    )
+    actual = {out.request_id: out.output_token_ids for out in chunked.generate(requests)}
+    assert actual == expected
+    assert chunked.scheduler.stats["prefill_steps"] > baseline.scheduler.stats["prefill_steps"]
+
+
+def test_preemption_engine_completes_and_matches_greedy_baseline(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    params = SamplingParams(max_new_tokens=3)
+    requests = [
+        GenerateRequest(prompt=[1, 2, 3, 4], sampling_params=params, request_id="a"),
+        GenerateRequest(prompt=[5, 6, 7, 8], sampling_params=params, request_id="b"),
+    ]
+    baseline = _engine(tiny_config, tiny_model, num_blocks=8, max_num_seqs=2, max_num_batched_tokens=8)
+    expected = {out.request_id: out.output_token_ids for out in baseline.generate(requests)}
+    preempting = _engine(
+        tiny_config,
+        tiny_model,
+        num_blocks=2,
+        max_num_seqs=2,
+        max_num_batched_tokens=8,
+        enable_preemption=True,
+    )
+    actual = {out.request_id: out.output_token_ids for out in preempting.generate(requests)}
+    assert actual == expected
+    assert preempting.scheduler.stats["preemptions"] >= 1

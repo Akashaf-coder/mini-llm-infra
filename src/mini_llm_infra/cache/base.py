@@ -88,6 +88,8 @@ class KVCache(Protocol):
         key: torch.Tensor,
         value: torch.Tensor,
         slot_mapping: torch.Tensor,
+        *,
+        validate: bool = True,
     ) -> None:
         """Scatter new K/V for one layer.
 
@@ -172,6 +174,8 @@ class FlatSlotKVCache:
         key: torch.Tensor,
         value: torch.Tensor,
         slot_mapping: torch.Tensor,
+        *,
+        validate: bool = True,
     ) -> None:
         self._check_layer(layer_idx)
         if key.shape != value.shape:
@@ -197,7 +201,7 @@ class FlatSlotKVCache:
             raise TypeError(f"slot_mapping must be torch.long, got {slot_mapping.dtype}")
         if slot_mapping.device != self.device:
             slot_mapping = slot_mapping.to(self.device)
-        if int(slot_mapping.max()) >= self.num_slots or int(slot_mapping.min()) < 0:
+        if validate and (int(slot_mapping.max()) >= self.num_slots or int(slot_mapping.min()) < 0):
             raise IndexError(
                 f"slot_mapping out of bounds: min={int(slot_mapping.min())} "
                 f"max={int(slot_mapping.max())} num_slots={self.num_slots}"

@@ -120,3 +120,19 @@ def test_tiny_generation_is_deterministic(tiny_model: CausalLMModel) -> None:
     second = generate_greedy_no_cache(tiny_model, prompt, 5)
     assert first.token_ids == second.token_ids
     assert len(first.token_ids) == 5
+
+
+def test_batched_no_cache_matches_single_prompt_greedy(tiny_model: CausalLMModel) -> None:
+    from mini_llm_infra.generation import (
+        generate_greedy_batch_no_cache,
+        generate_greedy_no_cache,
+    )
+
+    prompts = [[3, 1, 4, 1, 5], [2, 7, 1], [9, 2, 6, 5, 3, 5]]
+    expected = [generate_greedy_no_cache(tiny_model, prompt, 4).token_ids for prompt in prompts]
+    result = generate_greedy_batch_no_cache(tiny_model, prompts, 4)
+    assert result.token_ids == expected
+    assert result.steps == 4
+    assert result.num_forward_tokens == sum(
+        sum(len(prompt) + step for prompt in prompts) for step in range(4)
+    )

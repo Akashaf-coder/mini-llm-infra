@@ -137,6 +137,8 @@ class CausalLMModel(nn.Module):
         cache: KVCache | None = None,
         metadata: AttentionMetadata | None = None,
         logit_indices: torch.Tensor | None = None,
+        validate_inputs: bool = True,
+        prepare_metadata: bool = True,
     ) -> torch.Tensor:
         """Run the transformer.
 
@@ -148,6 +150,11 @@ class CausalLMModel(nn.Module):
             logit_indices: optional ``[N]`` indices into the flattened
                 ``[batch * seq]`` token order; when given, only those positions
                 are projected to vocabulary (prefill only needs the last token).
+            validate_inputs: set ``False`` only for a CUDA-graph capture/replay
+                path where host synchronisation is forbidden.  The values are
+                still trusted because the engine built them.
+            prepare_metadata: set ``False`` only when the caller already called
+                ``metadata.prepare`` once and captured the graph.
 
         Returns:
             ``[batch, seq, vocab_size]`` or ``[N, vocab_size]`` logits.
@@ -163,17 +170,18 @@ class CausalLMModel(nn.Module):
         batch, seq = input_ids.shape
         if seq == 0:
             raise ValueError("cannot run an empty sequence")
-        if int(input_ids.max()) >= self.config.vocab_size or int(input_ids.min()) < 0:
+        if validate_inputs and (int(input_ids.max()) >= self.config.vocab_size or int(input_ids.min()) < 0):
             raise ValueError(
                 f"token id out of range [0, {self.config.vocab_size}): "
                 f"min={int(input_ids.min())} max={int(input_ids.max())}"
             )
         if metadata is None:
             metadata = default_metadata(batch, seq, cache is not None, self.device)
-        if cache is not None:
-            metadata.prepare(seq, cache=cache)
-        else:
-            metadata.prepare(seq)
+        if prepare_metadata:
+            if cache is not None:
+                metadata.prepare(seq, cache=cache)
+            else:
+                metadata.prepare(seq)
 
         input_ids = input_ids.to(self.device)
         positions = positions.to(self.device)
@@ -183,7 +191,7 @@ class CausalLMModel(nn.Module):
         hidden = self.norm(hidden)
 
         if logit_indices is not None:
-            if logit_indices.numel() and int(logit_indices.max()) >= batch * seq:
+            if validate_inputs and logit_indices.numel() and int(logit_indices.max()) >= batch * seq:
                 raise IndexError(f"logit_indices max {int(logit_indices.max())} >= batch*seq {batch * seq}")
             hidden = hidden.reshape(batch * seq, -1).index_select(0, logit_indices.to(self.device))
         return self.lm_head(hidden)

@@ -33,6 +33,7 @@ BENCHMARKS = {
     "scheduler": "bench_scheduler",
     "attention": "bench_attention",
     "paged_decode": "bench_paged_decode",
+    "batch_kv": "bench_batch_kv",
     "serving": "bench_serving",
 }
 

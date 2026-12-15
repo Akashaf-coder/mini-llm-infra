@@ -34,7 +34,7 @@ class FinishReason(str, Enum):
 
 _ALLOWED_TRANSITIONS: dict[RequestStatus, frozenset[RequestStatus]] = {
     RequestStatus.WAITING: frozenset({RequestStatus.RUNNING, RequestStatus.FAILED}),
-    RequestStatus.RUNNING: frozenset({RequestStatus.FINISHED, RequestStatus.FAILED}),
+    RequestStatus.RUNNING: frozenset({RequestStatus.WAITING, RequestStatus.FINISHED, RequestStatus.FAILED}),
     RequestStatus.FINISHED: frozenset(),
     RequestStatus.FAILED: frozenset(),
 }
@@ -116,6 +116,7 @@ class Request:
     num_decode_steps: int = 0
     stalled_steps: int = 0
     error: str | None = None
+    prefill_tokens_done: int = 0
 
     def __post_init__(self) -> None:
         if not self.request_id:
@@ -141,6 +142,11 @@ class Request:
     @property
     def is_finished(self) -> bool:
         return self.status in (RequestStatus.FINISHED, RequestStatus.FAILED)
+
+    @property
+    def needs_prefill(self) -> bool:
+        """True while a chunked prompt still has unprocessed tokens."""
+        return self.prefill_tokens_done < self.num_prompt_tokens
 
     @property
     def should_stop(self) -> bool:
@@ -190,6 +196,28 @@ class Request:
             )
         self.output_token_ids.append(token_id)
         self.token_times.append(now)
+
+    def reset_for_preemption(self) -> None:
+        """Recompute policy: drop generated state and return to the waiting queue.
+
+        Used only by the optional preemption path.  The KV blocks are released by
+        the scheduler before this call; the request will be re-prefilled from its
+        original prompt (recompute rather than swap).
+        """
+        if self.status != RequestStatus.RUNNING:
+            raise RuntimeError(f"cannot preempt request {self.request_id!r} in status {self.status.value}")
+        self.transition_to(RequestStatus.WAITING)
+        self.block_table = None
+        self.output_token_ids.clear()
+        self.token_times.clear()
+        self.prefill_tokens_done = 0
+        self.num_prefill_steps = 0
+        self.num_decode_steps = 0
+        self.stalled_steps = 0
+        self.admitted_time = None
+        self.finish_time = None
+        self.finish_reason = None
+        self.error = None
 
     def first_token_time(self) -> float | None:
         return self.token_times[0] if self.token_times else None

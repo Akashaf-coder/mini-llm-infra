@@ -168,7 +168,15 @@ class Attention(nn.Module):
                 raise ValueError(
                     f"needs_token_select=False but got {flat_k.shape[0]} tokens for {slots.numel()} slots"
                 )
-        cache.write(self.layer_idx, flat_k, flat_v, slots)
+        # metadata.prepare() already checked slot bounds once for this forward;
+        # FlatSlotKVCache.write would otherwise sync on .max()/.min() every layer.
+        cache.write(
+            self.layer_idx,
+            flat_k,
+            flat_v,
+            slots,
+            validate=metadata.prepared_kv_len() is None,
+        )
 
 
 class DecoderLayer(nn.Module):

@@ -107,6 +107,7 @@ class InferenceEngine:
         sampler: Sampler | None = None,
         pad_token_id: int = 0,
         max_stalled_steps: int = 512,
+        use_cuda_graph: bool = False,
     ) -> None:
         self.model = model
         self.cache = cache
@@ -128,7 +129,7 @@ class InferenceEngine:
             max_stalled_steps=max_stalled_steps,
             device=device,
         )
-        self.runner = ModelRunner(model, cache)
+        self.runner = ModelRunner(model, cache, use_cuda_graph=use_cuda_graph)
         self.input_builder = InputBuilder(pad_token_id=pad_token_id, device=device)
         self.stats = EngineStats()
 
@@ -152,6 +153,7 @@ class InferenceEngine:
         clock: Callable[[], float] = time.perf_counter,
         model: CausalLMModel | None = None,
         max_stalled_steps: int = 512,
+        use_cuda_graph: bool = False,
     ) -> InferenceEngine:
         """Build model + cache + scheduler from configuration objects."""
         device = resolve_device(cache_config.device)
@@ -168,6 +170,7 @@ class InferenceEngine:
             batching_mode=batching_mode,
             clock=clock,
             max_stalled_steps=max_stalled_steps,
+            use_cuda_graph=use_cuda_graph,
         )
 
     # -- request lifecycle ------------------------------------------------
@@ -261,22 +264,41 @@ class InferenceEngine:
             self.stats.prefill_ms += elapsed_ms
             self.stats.padding_waste_tokens += max(0, batch.batch_size * batch.seq_len - plan.num_tokens)
             for request in plan.requests:
-                request.admitted_time = started
-                self._prefill_ms[request.request_id] = elapsed_ms
+                if request.admitted_time is None:
+                    request.admitted_time = started
+                self._prefill_ms[request.request_id] = (
+                    self._prefill_ms.get(request.request_id, 0.0) + elapsed_ms
+                )
         else:
             self.stats.decode_steps += 1
             self.stats.decode_ms += elapsed_ms
 
+        # A chunked-prefill step may contain rows whose prompt is not complete yet.
+        # Those rows still run the forward pass (to fill their KV chunk) but must not
+        # sample or append a token until the final prompt chunk.
+        sample_rows = (
+            [
+                row
+                for row, request in enumerate(plan.requests)
+                if request.prefill_tokens_done >= request.num_prompt_tokens
+            ]
+            if is_prefill
+            else list(range(len(plan.requests)))
+        )
+        if not sample_rows:
+            return []
+        sample_logits = logits if len(sample_rows) == len(plan.requests) else logits[sample_rows]
+        sample_requests = [plan.requests[row] for row in sample_rows]
         sample_started = self.clock()
-        generators = [self._generators.get(request.request_id) for request in plan.requests]
+        generators = [self._generators.get(request.request_id) for request in sample_requests]
         tokens = self.sampler.sample(
-            logits, [request.sampling_params for request in plan.requests], generators
+            sample_logits, [request.sampling_params for request in sample_requests], generators
         )
         token_time = self.clock()
         self.stats.sampling_ms += (token_time - sample_started) * 1e3
 
         finished: list[RequestOutput] = []
-        for request, token in zip(plan.requests, tokens, strict=True):
+        for request, token in zip(sample_requests, tokens, strict=True):
             request.append_output_token(token, token_time)
             if request.should_stop:
                 request.mark_finished(

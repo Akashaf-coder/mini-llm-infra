@@ -3,14 +3,25 @@
 Everything here is *intentionally* unimplemented. The list exists so that future
 work is a decision, not an accident.
 
+## Implemented after v1 (validation pending)
+
+The following were roadmap items and now have opt-in code paths; GPU validation is
+still pending, so the historical v1 data does not include them:
+
+- chunked prefill (`SchedulerConfig.chunked_prefill`);
+- recompute preemption (`SchedulerConfig.enable_preemption`);
+- batched no-cache baseline (`generate_greedy_batch_no_cache`, `bench_batch_kv.py`);
+- CUDA graph decode for `triton_paged` (`--cuda-graph`, `use_cuda_graph`);
+- direct-block paged decode (`triton_paged`, CPU reference tests, GPU parity tests).
+
 ## Inference features
 
 | Feature | Why it is excluded now | What it needs |
 |---|---|---|
-| Chunked prefill | one long prompt can block a token budget | budget split + partial-prefix metadata |
-| Batched uncached baseline | KV experiments cover batch 1 for the no-cache path | a padded batched full-prefix loop (`generate_greedy_batch_no_cache`) |
+| ~~Chunked prefill~~ | implemented opt-in; GPU validation pending | `BatchPlan.token_starts` |
+| ~~Batched uncached baseline~~ | implemented (`bench_batch_kv.py`); GPU validation pending | `generate_greedy_batch_no_cache` |
 | Prefix cache | sharing complicates block ownership | content hashing, refcounted blocks, COW |
-| Preemption / swap | v1 stalls instead of evicting | recompute or swap policy, request re-queue |
+| ~~Preemption (recompute only)~~ | implemented opt-in; GPU validation pending; no swap | `enable_preemption` |
 | Speculative decoding | needs a draft model and rollback | KV rollback, acceptance accounting |
 | Chunked/paged attention kernel | decode direct-block-read kernel implemented as `triton_paged`; prefill still gathers | varlen prefill kernel reading pages directly |
 | FlashAttention-style prefill | current Triton path is decode-only | tiled causal kernel with masks |
@@ -22,7 +33,7 @@ work is a decision, not an accident.
 | Multi-GPU (TP/PP) | single-node teaching scope | collectives, sharding, all-reduce |
 | OpenAI-compatible HTTP API | not part of the acceptance criteria | streaming, auth, rate limits, metrics |
 | Quantization (int8/fp8) | orthogonal to the mechanisms being studied | calibration, kernels, accuracy study |
-| CUDA graphs | launch overhead is visible in our numbers; the P0 work starts with sync/mask/gather reductions and leaves graphs for the next step | capture/replay + allocator interaction |
+| ~~CUDA graphs~~ | opt-in `triton_paged` decode graph implemented; not yet measured on GPU | `use_cuda_graph` / `--cuda-graph` |
 | Persistent request store | teaching scope | DB, retries, idempotency |
 
 ## Measurement work

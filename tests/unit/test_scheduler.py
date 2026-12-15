@@ -52,6 +52,8 @@ def _scheduler(
     backend: str = "paged",
     max_seq_len: int = 8,
     max_stalled_steps: int = 8,
+    chunked_prefill: bool = False,
+    enable_preemption: bool = False,
 ) -> ContinuousScheduler:
     if backend == "contiguous":
         cache_config = CacheConfig(
@@ -65,7 +67,12 @@ def _scheduler(
         )
     else:
         cache_config = _paged_config(num_blocks, block_size)
-    config = SchedulerConfig(max_num_seqs=max_num_seqs, max_num_batched_tokens=max_num_batched_tokens)
+    config = SchedulerConfig(
+        max_num_seqs=max_num_seqs,
+        max_num_batched_tokens=max_num_batched_tokens,
+        chunked_prefill=chunked_prefill,
+        enable_preemption=enable_preemption,
+    )
     allocator = BlockAllocator(cache_config.num_blocks)
     return ContinuousScheduler(
         config,
@@ -263,3 +270,93 @@ def test_slot_mapping_matches_block_table() -> None:
     expected = request.block_table.slots_for(0, 6)
     assert output.prefill is not None
     assert torch.equal(output.prefill.slot_mapping, expected)
+
+
+def test_chunked_prefill_splits_prompt_and_only_decodes_after_completion() -> None:
+    scheduler = _scheduler(max_num_batched_tokens=4, chunked_prefill=True)
+    request = _request("a", 10, max_new_tokens=2)
+    scheduler.add_request(request)
+
+    first = scheduler.schedule()
+    assert first.prefill is not None and first.decode is None
+    assert first.prefill.q_lens.tolist() == [4]
+    assert first.prefill.kv_lens.tolist() == [4]
+    assert first.prefill.token_starts == [0]
+    assert request.prefill_tokens_done == 4
+    assert request.block_table is not None and request.block_table.num_tokens == 10
+
+    second = scheduler.schedule()
+    assert second.prefill is not None and second.prefill.q_lens.tolist() == [4]
+    assert second.prefill.kv_lens.tolist() == [8]
+    assert second.prefill.token_starts == [4]
+
+    third = scheduler.schedule()
+    assert third.prefill is not None and third.prefill.q_lens.tolist() == [2]
+    assert third.prefill.kv_lens.tolist() == [10]
+    assert third.prefill.token_starts == [8]
+    assert request.prefill_tokens_done == 10
+    assert request.num_prefill_steps == 3
+
+    request.output_token_ids.append(1)
+    fourth = scheduler.schedule()
+    assert fourth.prefill is None and fourth.decode is not None
+    assert fourth.decode.q_lens.tolist() == [1]
+    assert fourth.decode.kv_lens.tolist() == [11]
+
+
+def test_chunked_prefill_respects_budget_across_requests() -> None:
+    scheduler = _scheduler(max_num_batched_tokens=6, chunked_prefill=True)
+    first = _request("a", 10, max_new_tokens=1)
+    second = _request("b", 10, max_new_tokens=1)
+    scheduler.add_request(first)
+    scheduler.add_request(second)
+    out = scheduler.schedule()
+    assert out.prefill is not None
+    assert out.prefill.request_ids == ["a"]
+    assert out.prefill.q_lens.tolist() == [6]
+    assert out.prefill.token_starts == [0]
+    assert scheduler.num_waiting == 1
+
+
+def test_preemption_releases_victim_blocks_and_recomputes_later() -> None:
+    scheduler = _scheduler(
+        num_blocks=2,
+        block_size=4,
+        max_num_batched_tokens=8,
+        max_num_seqs=2,
+        enable_preemption=True,
+    )
+    first = _request("a", 4, max_new_tokens=3)
+    second = _request("b", 4, max_new_tokens=3)
+    scheduler.add_request(first)
+    scheduler.add_request(second)
+    scheduler.schedule()  # both prompts occupy one block each; free=0
+    assert scheduler.num_free_blocks == 0
+
+    decode = scheduler.schedule()
+    assert decode.decode is not None
+    assert decode.decode.request_ids == ["a"]  # b was the victim
+    assert scheduler.stats["preemptions"] == 1
+    assert second.status.value == "waiting"
+    assert second.block_table is None
+    assert second.prefill_tokens_done == 0
+    assert second.output_token_ids == []
+    assert scheduler.num_waiting == 1
+
+
+def test_preemption_can_be_disabled() -> None:
+    scheduler = _scheduler(
+        num_blocks=2,
+        block_size=4,
+        max_num_batched_tokens=8,
+        max_num_seqs=2,
+        max_stalled_steps=3,
+        enable_preemption=False,
+    )
+    scheduler.add_request(_request("a", 4, max_new_tokens=3))
+    scheduler.add_request(_request("b", 4, max_new_tokens=3))
+    scheduler.schedule()
+    out = scheduler.schedule()
+    assert out.decode is None
+    assert out.stats["preemptions"] == 0
+    assert out.num_stalled == 2

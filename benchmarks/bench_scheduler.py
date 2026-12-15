@@ -102,6 +102,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--interval-ms", type=float, default=100.0)
     parser.add_argument("--poisson-mean-ms", type=float, default=100.0)
+    parser.add_argument("--chunked-prefill", action="store_true", help="split long prompts across steps")
+    parser.add_argument(
+        "--enable-preemption", action="store_true", help="recompute victim requests instead of stalling"
+    )
+    parser.add_argument("--token-budget", type=int, default=None, help="override max_num_batched_tokens")
+    parser.add_argument(
+        "--kv-capacity-factor", type=float, default=1.0, help="shrink KV pool to trigger preemption"
+    )
     args = parser.parse_args(argv)
 
     set_seed(args.seed)
@@ -147,6 +155,10 @@ def main(argv: list[str] | None = None) -> int:
         "poisson_mean_ms": args.poisson_mean_ms,
         "block_size": BLOCK_SIZE,
         "attention_backend": args.attention_backend,
+        "chunked_prefill": args.chunked_prefill,
+        "enable_preemption": args.enable_preemption,
+        "token_budget": args.token_budget,
+        "kv_capacity_factor": args.kv_capacity_factor,
         "seed": args.seed,
         "device": str(device),
     }
@@ -178,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
                 # Long-output workloads are expensive; probe both ends only.
                 if max_output >= 256 and concurrency not in (1, concurrency_levels[-1]):
                     continue
-                capacity = concurrency * (max_prompt + max_output)
+                capacity = max(4, int(concurrency * (max_prompt + max_output) * args.kv_capacity_factor))
                 cache_config = CacheConfig(
                     block_size=BLOCK_SIZE,
                     num_blocks=max(4, -(-capacity // BLOCK_SIZE)),
@@ -188,7 +200,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 scheduler_config = SchedulerConfig(
                     max_num_seqs=concurrency,
-                    max_num_batched_tokens=max(256, 2 * max_prompt * max(1, concurrency // 2)),
+                    max_num_batched_tokens=args.token_budget
+                    or max(256, 2 * max_prompt * max(1, concurrency // 2)),
+                    chunked_prefill=args.chunked_prefill,
+                    enable_preemption=args.enable_preemption,
                 )
                 engine = InferenceEngine(
                     model,

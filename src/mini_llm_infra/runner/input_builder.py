@@ -77,13 +77,21 @@ class InputBuilder:
         logit_indices = torch.empty(batch, dtype=torch.long, device=self.device)
 
         for row, request in enumerate(plan.requests):
-            length = request.num_prompt_tokens
+            length = int(plan.q_lens[row])
+            start = int(plan.token_starts[row]) if plan.token_starts is not None else 0
             if length > q_len:
                 raise ValueError(
-                    f"request {request.request_id!r} prompt length {length} exceeds plan width {q_len}"
+                    f"request {request.request_id!r} chunk length {length} exceeds plan width {q_len}"
                 )
-            input_ids[row, :length] = torch.tensor(request.prompt_token_ids, dtype=torch.long)
-            positions[row, :length] = torch.arange(length, dtype=torch.long)
+            if start + length > request.num_prompt_tokens:
+                raise ValueError(
+                    f"request {request.request_id!r} prefill chunk [{start}, {start + length}) "
+                    f"exceeds prompt length {request.num_prompt_tokens}"
+                )
+            input_ids[row, :length] = torch.tensor(
+                request.prompt_token_ids[start : start + length], dtype=torch.long
+            )
+            positions[row, :length] = torch.arange(start, start + length, dtype=torch.long)
             token_index_list.extend(range(row * q_len, row * q_len + length))
             logit_indices[row] = row * q_len + length - 1
 

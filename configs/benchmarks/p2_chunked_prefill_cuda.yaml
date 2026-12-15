@@ -1,0 +1,11 @@
+benchmark: scheduler
+args:
+  device: cuda
+  config: configs/tiny.yaml
+  modes: continuous
+  workloads: long-in-short-out
+  concurrency: 4
+  chunked-prefill: true
+  token-budget: 256
+  quick: true
+  experiment-name: p2_chunked_prefill

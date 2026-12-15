@@ -148,3 +148,45 @@ def test_triton_paged_tail_block_and_ragged(seq_len: int) -> None:
     dense = cache.read(0, kv_lens, block_tables)
     expected = EagerAttentionBackend().forward(q, dense.k, dense.v, metadata=metadata, scale=scale)
     assert torch.allclose(actual.float(), expected.float(), rtol=1e-2, atol=2e-2)
+
+
+def test_cuda_graph_decode_matches_ungraphed_engine() -> None:
+    from mini_llm_infra.config import SchedulerConfig
+    from mini_llm_infra.engine import InferenceEngine
+    from mini_llm_infra.model.transformer import CausalLMModel
+    from mini_llm_infra.request import GenerateRequest, SamplingParams
+
+    try:
+        build_attention_backend("triton_paged")
+    except RuntimeError as exc:
+        pytest.skip(f"triton unavailable: {exc}")
+    config = _config()
+    model = CausalLMModel(config, attention_backend="triton_paged", device="cuda", dtype=torch.float16)
+    cache_config = CacheConfig(
+        block_size=16, num_blocks=16, dtype=torch.float16, backend="paged", device="cuda"
+    )
+    scheduler_config = SchedulerConfig(max_num_seqs=2, max_num_batched_tokens=128)
+    requests = [
+        GenerateRequest(
+            prompt=[1, 2, 3, 4], sampling_params=SamplingParams(max_new_tokens=4), request_id="a"
+        ),
+        GenerateRequest(prompt=[5, 6, 7], sampling_params=SamplingParams(max_new_tokens=4), request_id="b"),
+    ]
+    baseline = InferenceEngine.from_config(
+        config,
+        cache_config,
+        scheduler_config,
+        model=model,
+        attention_backend="triton_paged",
+    )
+    expected = {out.request_id: out.output_token_ids for out in baseline.generate(requests)}
+    graphed = InferenceEngine.from_config(
+        config,
+        cache_config,
+        scheduler_config,
+        model=model,
+        attention_backend="triton_paged",
+        use_cuda_graph=True,
+    )
+    actual = {out.request_id: out.output_token_ids for out in graphed.generate(requests)}
+    assert actual == expected

@@ -142,6 +142,15 @@ class AttentionMetadata:
                 raise IndexError(
                     f"block table ids out of range [0, {num_blocks}): min={table_min} max={table_max}"
                 )
+        if cache is not None and self.slot_mapping.numel():
+            num_slots = getattr(cache, "num_slots", None)
+            if num_slots is not None:
+                slot_min = int(self.slot_mapping.min())
+                slot_max = int(self.slot_mapping.max())
+                if slot_max >= int(num_slots) or slot_min < 0:
+                    raise IndexError(
+                        f"slot_mapping out of bounds: min={slot_min} max={slot_max} num_slots={num_slots}"
+                    )
         key = (q_len, kv_len)
         if self._prepared_for != key:
             self._prepared_for = key

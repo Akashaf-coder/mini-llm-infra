@@ -59,6 +59,19 @@ class GenerationResult:
         return self.num_forward_tokens / len(self.token_ids)
 
 
+@dataclass
+class BatchGenerationResult:
+    """Output of the batched no-cache reference path.
+
+    ``token_ids`` is in prompt order; ``steps`` and ``num_forward_tokens`` make
+    the amount of recomputation visible in the batch-size experiment.
+    """
+
+    token_ids: list[list[int]]
+    steps: int = 0
+    num_forward_tokens: int = 0
+
+
 def _should_stop(token: int, produced: int, max_new_tokens: int, stop_token_ids: tuple[int, ...]) -> bool:
     return produced >= max_new_tokens or token in stop_token_ids
 
@@ -73,6 +86,83 @@ def forward_no_cache(model: CausalLMModel, token_ids: list[int]) -> torch.Tensor
     positions = torch.arange(len(token_ids), dtype=torch.long, device=device).unsqueeze(0)
     logits = model.forward(input_ids, positions)
     return logits[0]
+
+
+@torch.inference_mode()
+def generate_greedy_batch_no_cache(
+    model: CausalLMModel,
+    prompt_token_ids: list[list[int]],
+    max_new_tokens: int,
+    *,
+    stop_token_ids: tuple[int, ...] = (),
+) -> BatchGenerationResult:
+    """Batched full-prefix greedy generation (the missing uncached baseline).
+
+    Right-pads the batch to the longest current context and feeds the whole
+    context through the model on every step.  Padding is masked using the same
+    metadata contract as the cached path, so the comparison changes only the
+    cache, not the model.
+    """
+    if max_new_tokens <= 0:
+        raise ValueError(f"max_new_tokens must be positive, got {max_new_tokens}")
+    if not prompt_token_ids:
+        raise ValueError("prompt_token_ids must contain at least one prompt")
+    if any(not prompt for prompt in prompt_token_ids):
+        raise ValueError("prompt_token_ids must not contain empty prompts")
+    device = model.device
+    sequences = [list(prompt) for prompt in prompt_token_ids]
+    outputs: list[list[int]] = [[] for _ in sequences]
+    active = [True] * len(sequences)
+    total_forward_tokens = 0
+    steps = 0
+    for _ in range(max_new_tokens):
+        lengths = [len(sequence) for sequence in sequences]
+        width = max(lengths)
+        batch = len(sequences)
+        input_ids = torch.zeros((batch, width), dtype=torch.long, device=device)
+        positions = torch.zeros((batch, width), dtype=torch.long, device=device)
+        for row, sequence in enumerate(sequences):
+            length = len(sequence)
+            input_ids[row, :length] = torch.tensor(sequence, dtype=torch.long, device=device)
+            positions[row, :length] = torch.arange(length, dtype=torch.long, device=device)
+        lengths_tensor = torch.tensor(lengths, dtype=torch.long, device=device)
+        metadata = AttentionMetadata(
+            phase="prefill",
+            q_lens=lengths_tensor,
+            kv_lens=lengths_tensor.clone(),
+            slot_mapping=torch.empty(0, dtype=torch.long, device=device),
+            token_indices=torch.arange(batch * width, dtype=torch.long, device=device),
+            block_tables=None,
+            logit_indices=torch.tensor(
+                [row * width + lengths[row] - 1 for row in range(batch)],
+                dtype=torch.long,
+                device=device,
+            ),
+            needs_token_select=False,
+        )
+        logits = model.forward(
+            input_ids,
+            positions,
+            cache=None,
+            metadata=metadata,
+            logit_indices=metadata.logit_indices,
+        )
+        tokens = torch.argmax(logits.float(), dim=-1).tolist()
+        total_forward_tokens += sum(lengths)
+        steps += 1
+        any_active = False
+        for row, token in enumerate(tokens):
+            if not active[row]:
+                continue
+            outputs[row].append(int(token))
+            sequences[row].append(int(token))
+            if _should_stop(int(token), len(outputs[row]), max_new_tokens, stop_token_ids):
+                active[row] = False
+            else:
+                any_active = True
+        if not any_active:
+            break
+    return BatchGenerationResult(token_ids=outputs, steps=steps, num_forward_tokens=total_forward_tokens)
 
 
 @torch.inference_mode()

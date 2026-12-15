@@ -35,6 +35,9 @@ class BatchPlan:
         q_lens: ``[batch]`` query tokens per row (prompt length, or 1 for decode).
         kv_lens: ``[batch]`` total cached tokens after this pass.
         block_tables: ``[batch, max_blocks]`` or ``None`` for the contiguous cache.
+        token_starts: for a chunked prefill, the inclusive prompt offset where each
+            row's query chunk starts.  ``None`` means every row starts at 0 (the
+            original full-prompt behaviour).
     """
 
     phase: Phase
@@ -43,6 +46,7 @@ class BatchPlan:
     q_lens: torch.Tensor
     kv_lens: torch.Tensor
     block_tables: torch.Tensor | None = None
+    token_starts: list[int] | None = None
 
     def __post_init__(self) -> None:
         if not self.requests:
@@ -60,6 +64,8 @@ class BatchPlan:
             )
         if self.block_tables is not None and self.block_tables.shape[0] != batch:
             raise ValueError(f"block_tables has {self.block_tables.shape[0]} rows but batch is {batch}")
+        if self.token_starts is not None and len(self.token_starts) != batch:
+            raise ValueError(f"token_starts must have {batch} entries, got {len(self.token_starts)}")
 
     @property
     def batch_size(self) -> int:

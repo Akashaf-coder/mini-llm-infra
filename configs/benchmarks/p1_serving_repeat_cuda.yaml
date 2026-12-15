@@ -1,0 +1,12 @@
+benchmark: serving
+args:
+  device: cuda
+  config: configs/tiny.yaml
+  num-requests: 4
+  prompt-len: 128
+  output-len: 32
+  max-num-seqs: 4
+  attention-backend: sdpa
+  serving-repeat: 30
+  skip-hf: true
+  experiment-name: p1_serving_repeat30

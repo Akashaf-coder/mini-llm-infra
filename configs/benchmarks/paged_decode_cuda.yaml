@@ -8,3 +8,4 @@ args:
   batch: 8
   block-size: 16
   backends: sdpa,triton_paged
+  experiment-name: p0_paged_decode

@@ -1,0 +1,12 @@
+benchmark: serving
+args:
+  device: cuda
+  hf-path: models/Qwen2-0.5B
+  dtype: bfloat16
+  num-requests: 4
+  prompt-len: 128
+  output-len: 32
+  max-num-seqs: 4
+  attention-backend: sdpa
+  serving-repeat: 1
+  experiment-name: p1_serving_qwen2_bf16

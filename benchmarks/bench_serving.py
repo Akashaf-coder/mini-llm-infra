@@ -206,6 +206,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--skip-hf", action="store_true")
     parser.add_argument(
+        "--cuda-graph",
+        action="store_true",
+        help="opt-in static CUDA graph for triton_paged decode (CUDA only)",
+    )
+    parser.add_argument(
+        "--serving-repeat",
+        type=int,
+        default=1,
+        help="repeat each full serving workload this many times; summary rows add P50/P95/P99",
+    )
+    parser.add_argument(
         "--attention-backend",
         default=None,
         help="engine attention backend; defaults to sdpa on CUDA and eager otherwise, "
@@ -298,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
         "block_size": 16,
         "hf_path": args.hf_path,
         "attention_backend": attention_backend,
+        "cuda_graph": args.cuda_graph,
+        "serving_repeat": args.serving_repeat,
         "seed": args.seed,
     }
     suite = BenchmarkSuite(
@@ -328,76 +341,125 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  HF baseline unavailable: {exc}")
             suite.record_failure(str(exc), phase="serving", backend="hf-transformers", label="hf-build")
 
-    for workload in workloads:
-        longest_prompt = max(request.prompt_len for request in workload.requests)
-        # Rebuild the engine per workload so neither side inherits a warm cache; the
-        # device warmup above already paid the one-off CUDA/cuBLAS cost.
-        engine = InferenceEngine.from_config(
-            model_config,
-            cache_config,
-            scheduler_config,
-            model=model,
-            tokenizer=tokenizer,
-            batching_mode="continuous",
-            attention_backend=attention_backend,
-        )
-        warm_engine(engine, batch=len(workload.requests), seq_len=longest_prompt)
-        if hf_model is not None:
-            warm_hf(hf_model, batch=len(workload.requests), seq_len=longest_prompt, device=str(device))
-        outputs = run_ours(engine, workload, tokenizer)
-        wall_ms = max((out.metrics.e2e_ms or 0.0) for out in outputs)
-        tokens = sum(len(out.output_token_ids) for out in outputs)
-        ttfts = [out.metrics.ttft_ms for out in outputs if out.metrics.ttft_ms is not None]
-        e2es = [out.metrics.e2e_ms for out in outputs if out.metrics.e2e_ms is not None]
-        suite.record(
-            phase="serving",
-            backend="mini-llm-infra",
-            label=f"{workload.name}-ours",
-            batch_size=workload.requests[0].prompt_len and len(workload.requests),
-            concurrency=args.max_num_seqs,
-            prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
-            output_len=args.output_len,
-            latency_ms=wall_ms,
-            tokens_per_sec=tokens / (wall_ms / 1e3) if wall_ms else None,
-            ttft_ms=float(np.median(ttfts)) if ttfts else None,
-            tpot_ms=float(np.median([o.metrics.tpot_ms for o in outputs if o.metrics.tpot_ms]))
-            if any(o.metrics.tpot_ms for o in outputs)
-            else None,
-            e2e_p95=float(np.percentile(e2es, 95)) if e2es else None,
-            requests_per_sec=len(outputs) / (wall_ms / 1e3) if wall_ms else None,
-            steps=engine.stats.steps,
-            scheduler_overhead_fraction=engine.stats.scheduler_ms
-            / max(1e-9, engine.stats.scheduler_ms + engine.stats.prefill_ms + engine.stats.decode_ms),
-            num_requests=len(outputs),
-        )
-        print(
-            f"{workload.name:<10}{'mini-llm-infra':<18}{len(outputs):>4}{wall_ms:>10.1f}"
-            f"{tokens / (wall_ms / 1e3):>9.1f}"
-            f"{(np.median(ttfts) if ttfts else 0):>9.1f}{(np.percentile(e2es, 95) if e2es else 0):>9.1f}"
-        )
+    repeat_rows: dict[tuple[str, str], list[dict]] = {}
+    for repeat_idx in range(args.serving_repeat):
+        for workload in workloads:
+            longest_prompt = max(request.prompt_len for request in workload.requests)
+            # Rebuild the engine per workload so neither side inherits a warm cache; the
+            # device warmup above already paid the one-off CUDA/cuBLAS cost.
+            engine = InferenceEngine.from_config(
+                model_config,
+                cache_config,
+                scheduler_config,
+                model=model,
+                tokenizer=tokenizer,
+                batching_mode="continuous",
+                attention_backend=attention_backend,
+                use_cuda_graph=args.cuda_graph,
+            )
+            warm_engine(engine, batch=len(workload.requests), seq_len=longest_prompt)
+            if hf_model is not None:
+                warm_hf(hf_model, batch=len(workload.requests), seq_len=longest_prompt, device=str(device))
+            outputs = run_ours(engine, workload, tokenizer)
+            wall_ms = max((out.metrics.e2e_ms or 0.0) for out in outputs)
+            tokens = sum(len(out.output_token_ids) for out in outputs)
+            ttfts = [out.metrics.ttft_ms for out in outputs if out.metrics.ttft_ms is not None]
+            tpot_values = [out.metrics.tpot_ms for out in outputs if out.metrics.tpot_ms is not None]
+            e2es = [out.metrics.e2e_ms for out in outputs if out.metrics.e2e_ms is not None]
 
-        if hf_model is None:
-            continue
-        result = run_hf(hf_model, workload, device=str(device))
-        suite.record(
-            phase="serving",
-            backend="hf-transformers",
-            label=f"{workload.name}-hf",
-            batch_size=len(workload.requests),
-            concurrency=len(workload.requests),
-            prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
-            output_len=args.output_len,
-            latency_ms=result["total_ms"],
-            tokens_per_sec=result["throughput"],
-            ttft_ms=result["prefill_ms"],
-            requests_per_sec=len(workload.requests) / (result["total_ms"] / 1e3),
-            num_requests=len(workload.requests),
-        )
-        print(
-            f"{workload.name:<10}{'hf-transformers':<18}{len(workload.requests):>4}"
-            f"{result['total_ms']:>10.1f}{result['throughput']:>9.1f}"
-            f"{result['prefill_ms']:>9.1f}{result['total_ms']:>9.1f}"
-        )
+            def pct(values: list[float], q: float) -> float | None:
+                return float(np.percentile(values, q)) if values else None
+
+            row = {
+                "repeat_idx": repeat_idx,
+                "latency_ms": wall_ms,
+                "tokens_per_sec": tokens / (wall_ms / 1e3) if wall_ms else None,
+                "ttft_ms": float(np.median(ttfts)) if ttfts else None,
+                "tpot_ms": float(np.median(tpot_values)) if tpot_values else None,
+                "ttft_p50_ms": pct(ttfts, 50),
+                "ttft_p95_ms": pct(ttfts, 95),
+                "ttft_p99_ms": pct(ttfts, 99),
+                "tpot_p50_ms": pct(tpot_values, 50),
+                "tpot_p95_ms": pct(tpot_values, 95),
+                "tpot_p99_ms": pct(tpot_values, 99),
+                "e2e_p95_ms": pct(e2es, 95),
+                "e2e_p99_ms": pct(e2es, 99),
+                "requests_per_sec": len(outputs) / (wall_ms / 1e3) if wall_ms else None,
+            }
+            repeat_rows.setdefault((workload.name, "mini-llm-infra"), []).append(row)
+            suite.record(
+                phase="serving",
+                backend="mini-llm-infra",
+                label=f"{workload.name}-ours",
+                batch_size=workload.requests[0].prompt_len and len(workload.requests),
+                concurrency=args.max_num_seqs,
+                prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
+                output_len=args.output_len,
+                steps=engine.stats.steps,
+                scheduler_overhead_fraction=engine.stats.scheduler_ms
+                / max(1e-9, engine.stats.scheduler_ms + engine.stats.prefill_ms + engine.stats.decode_ms),
+                num_requests=len(outputs),
+                **row,
+            )
+            print(
+                f"{workload.name:<10}{'mini-llm-infra':<18}{len(outputs):>4}{wall_ms:>10.1f}"
+                f"{tokens / (wall_ms / 1e3):>9.1f}"
+                f"{(np.median(ttfts) if ttfts else 0):>9.1f}{(np.percentile(e2es, 95) if e2es else 0):>9.1f}"
+            )
+
+            if hf_model is None:
+                continue
+            result = run_hf(hf_model, workload, device=str(device))
+            hf_row = {
+                "repeat_idx": repeat_idx,
+                "latency_ms": result["total_ms"],
+                "tokens_per_sec": result["throughput"],
+                "ttft_ms": result["prefill_ms"],
+                "requests_per_sec": len(workload.requests) / (result["total_ms"] / 1e3),
+            }
+            repeat_rows.setdefault((workload.name, "hf-transformers"), []).append(hf_row)
+            suite.record(
+                phase="serving",
+                backend="hf-transformers",
+                label=f"{workload.name}-hf",
+                batch_size=len(workload.requests),
+                concurrency=len(workload.requests),
+                prompt_len=int(np.mean([r.prompt_len for r in workload.requests])),
+                output_len=args.output_len,
+                num_requests=len(workload.requests),
+                **hf_row,
+            )
+            print(
+                f"{workload.name:<10}{'hf-transformers':<18}{len(workload.requests):>4}"
+                f"{result['total_ms']:>10.1f}{result['throughput']:>9.1f}"
+                f"{result['prefill_ms']:>9.1f}{result['total_ms']:>9.1f}"
+            )
+
+    if args.serving_repeat > 1:
+        for (workload_name, backend), rows in sorted(repeat_rows.items()):
+
+            def summary(key: str, q: float, rows: list[dict] = rows) -> float | None:
+                values = [float(row[key]) for row in rows if row.get(key) is not None]
+                return float(np.percentile(values, q)) if values else None
+
+            suite.record(
+                phase="serving",
+                backend=backend,
+                label=f"{workload_name}-{backend}-summary",
+                repeats=len(rows),
+                latency_ms=summary("latency_ms", 50),
+                tokens_per_sec=summary("tokens_per_sec", 50),
+                ttft_ms=summary("ttft_ms", 50),
+                tpot_ms=summary("tpot_ms", 50),
+                ttft_p50_ms=summary("ttft_ms", 50),
+                ttft_p95_ms=summary("ttft_ms", 95),
+                ttft_p99_ms=summary("ttft_ms", 99),
+                tpot_p50_ms=summary("tpot_ms", 50),
+                tpot_p95_ms=summary("tpot_ms", 95),
+                tpot_p99_ms=summary("tpot_ms", 99),
+                latency_p95_ms=summary("latency_ms", 95),
+                latency_p99_ms=summary("latency_ms", 99),
+            )
 
     notes = f"""# Serving comparison: mini-llm-infra vs Hugging Face
 
@@ -418,6 +480,9 @@ dtype {dtype_label(dtype)}, device `{device}`. Greedy decoding. Workloads:
 - HF batching pads to the longest prompt; our engine pads per prefill batch too, so
   both waste work, but not necessarily equally (`padding_waste_tokens` in summary).
 - No torch.compile, no quantization, no CUDA graphs on either side.
+- With `--serving-repeat > 1`, per-repeat rows are retained and summary rows add
+  P50/P95/P99 over the repeats; a single repeat is still the default for comparability
+  with the earlier dataset.
 - CPU/MPS numbers are dominated by host overhead for small models.
 
 ## Conclusion

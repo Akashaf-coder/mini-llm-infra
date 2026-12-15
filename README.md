@@ -2,7 +2,7 @@
 
 A teaching-grade, single-node LLM inference engine: a correct decoder-only
 Transformer, a contiguous **and** a paged KV cache, FCFS continuous batching,
-four attention backends, Triton teaching kernels, and a real Qwen2-0.5B
+attention backends including fused paged decode, Triton teaching kernels, and a real Qwen2-0.5B
 adapter — with a benchmark suite that leaves raw data for every claim.
 
 The project is built around one rule: **every optimisation has a switchable
@@ -30,7 +30,7 @@ CUDA host via one bootstrap script.
 
 ```bash
 uv sync --extra dev                             # Python 3.12 + deps from uv.lock
-uv run pytest -m "not gpu" -q                   # 252 CPU/MPS tests
+uv run pytest -m "not gpu" -q                   # 260 CPU/MPS tests
 uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
 
@@ -156,6 +156,16 @@ the reverse of the CPU result and it is reported as such
 
 **Not measured**: GPU bfloat16, GPU percentiles (single repeat), and a Triton kernel
 tuning sweep. No optimisation claims are made beyond the numbers above.
+
+## P0/P1/P2 single-session GPU validation
+
+```bash
+bash scripts/run_all_p0_p1_p2.sh   # CUDA host, repo root; logs in .p0p1p2_logs/
+```
+
+Opt-in: `chunked_prefill`, `enable_preemption` (recompute), `triton_paged` and
+`--cuda-graph` decode are implemented; their GPU measurements are pending — do not
+cite v1 numbers as P1/P2 results.
 
 ## 5. Reproduce
 

@@ -79,6 +79,8 @@ the only component that changes status.
    reuse that result instead of synchronising per layer (P0: see
    `docs/decisions/0008-p0-step-overhead.md`).
 3. `ModelRunner.prefill/decode` → one forward → logits `[batch, vocab]`.
+   With `use_cuda_graph=True` and `triton_paged`, decode replays a static graph
+   per batch size; prefill and other backends stay eager.
 4. `Sampler` picks one token per request; `Request.append_output_token` records its
    timestamp (TTFT for the first one, ITL for the rest).
 5. Requests that hit `max_new_tokens` or a stop token are finished; the scheduler
@@ -156,7 +158,8 @@ loading must fail on missing/unexpected/shape-mismatch by default. See
 | Simplification | Consequence | Where it is measured |
 |---|---|---|
 | Right-padded prefill batches | wasted FLOPs on mixed lengths | `padding_waste_tokens` in engine stats |
-| Paged read gathers before attention | extra copy per layer per step | `bench_kv_cache` paged vs contiguous |
-| No preemption | a KV-starved request stalls (and eventually errors) | `starved_steps`, `max_stalled_steps` |
+| Paged read gathers in the default path | extra copy per layer per step | `bench_kv_cache` paged vs contiguous; `triton_paged` decode avoids it |
+| Preemption is opt-in and recomputes | default request stalls (and eventually errors); victim's generated tokens are re-generated | `starved_steps`, `preemption` stats; `enable_preemption` flag |
 | Triton kernel: decode only | prefill falls back to eager | `prefill_fallbacks` counter |
-| No chunked prefill | a long prompt waits for a full token budget | `admission_blocked_budget` |
+| Chunked prefill is opt-in | default long prompt still waits for a full token budget | `chunked_prefill` flag; `token_starts` in `BatchPlan` |
+| CUDA graph is opt-in and decode-only | default path launches eagerly; one graph per decode batch size | `--cuda-graph`, `use_cuda_graph` flag |

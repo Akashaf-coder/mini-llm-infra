@@ -1,0 +1,11 @@
+benchmark: batch_kv
+args:
+  device: cuda
+  config: configs/tiny.yaml
+  batch-sizes: 1,2,4,8
+  prompt-len: 128
+  output-len: 16
+  attention-backend: sdpa
+  warmup: 2
+  repeat: 3
+  experiment-name: p1_batch_kv

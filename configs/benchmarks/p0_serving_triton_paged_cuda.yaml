@@ -1,0 +1,11 @@
+benchmark: serving
+args:
+  device: cuda
+  hf-path: models/Qwen2-0.5B
+  num-requests: 8
+  prompt-len: 256
+  output-len: 64
+  max-num-seqs: 8
+  attention-backend: triton_paged
+  serving-repeat: 1
+  experiment-name: p0_serving_qwen2_triton_paged

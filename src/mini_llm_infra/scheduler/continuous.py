@@ -70,6 +70,8 @@ class ContinuousScheduler(BaseScheduler):
         self.mode = mode
         self.max_stalled_steps = max_stalled_steps
         self.device = torch.device(device)
+        self.chunked_prefill = bool(getattr(config, "chunked_prefill", False))
+        self.enable_preemption = bool(getattr(config, "enable_preemption", False))
         self.waiting: deque[Request] = deque()
         self.running: list[Request] = []
         self.step_index = 0
@@ -84,6 +86,7 @@ class ContinuousScheduler(BaseScheduler):
             "prefill_steps": 0,
             "preemptions": 0,
         }
+        self._preempted_this_step: set[str] = set()
         self._stalled_this_step = 0
         self._reserve_tokens = cache_config.max_seq_len if cache_config.backend == "contiguous" else None
         self._max_blocks = (
@@ -121,6 +124,7 @@ class ContinuousScheduler(BaseScheduler):
         prefill_entries: list[tuple[Request, torch.Tensor]] = []
 
         self._stalled_this_step = 0
+        self._preempted_this_step = set()
         budget = self._plan_decode(budget, decode_entries)
         # A static batch is formed once and pinned; serial allows one request total.
         can_admit = not (self.mode in ("serial", "static") and any(not r.is_finished for r in self.running))
@@ -152,6 +156,14 @@ class ContinuousScheduler(BaseScheduler):
         for request in list(self.running):
             if request.is_finished:
                 continue
+            if request not in self.running:
+                # An earlier preemption in this loop may have removed this request
+                # from the running set (it is now waiting for recompute).
+                continue
+            if request.needs_prefill:
+                # A chunked prefill is not ready to decode yet; its next chunk
+                # is scheduled below by _plan_prefill.
+                continue
             if budget < 1:
                 break
             block_table = request.block_table
@@ -160,6 +172,12 @@ class ContinuousScheduler(BaseScheduler):
                     f"running request {request.request_id!r} has no block table; "
                     "internal scheduler invariant violated"
                 )
+            while (
+                self.enable_preemption
+                and not block_table.can_grow(block_table.num_tokens + 1)
+                and self._preempt_one(request)
+            ):
+                pass
             if not block_table.can_grow(block_table.num_tokens + 1):
                 request.stalled_steps += 1
                 self._stalled_this_step += 1
@@ -169,7 +187,7 @@ class ContinuousScheduler(BaseScheduler):
                         f"request {request.request_id!r} could not grow its KV cache for "
                         f"{request.stalled_steps} consecutive steps "
                         f"(free blocks={self.allocator.num_free_blocks}); the pool is exhausted "
-                        "and version 1 has no preemption"
+                        "and preemption is disabled"
                     )
                 logger.warning(
                     "request %s stalled: KV pool exhausted (free_blocks=%d)",
@@ -178,6 +196,7 @@ class ContinuousScheduler(BaseScheduler):
                 )
                 continue
             slots = block_table.append_slots(1)
+            request.stalled_steps = 0
             request.num_decode_steps += 1
             entries.append((request, slots))
             budget -= 1
@@ -187,19 +206,50 @@ class ContinuousScheduler(BaseScheduler):
         self, budget: int, entries: list[tuple[Request, torch.Tensor]], *, can_admit: bool
     ) -> int:
         """Admit waiting requests, FCFS, while all three budgets allow."""
+        seq_limit = 1 if self.mode == "serial" else self.config.max_num_seqs
+
+        # Finish prompts that were split across steps before admitting new work.
+        for request in list(self.running):
+            if budget <= 0:
+                break
+            if request.is_finished or not request.needs_prefill:
+                continue
+            start = request.prefill_tokens_done
+            remaining = request.num_prompt_tokens - start
+            chunk_len = min(remaining, budget) if self.chunked_prefill else remaining
+            if chunk_len <= 0:
+                continue
+            if request.block_table is None:
+                raise RuntimeError(
+                    f"running request {request.request_id!r} has no block table during chunked prefill"
+                )
+            slots = request.block_table.slots_for(start, start + chunk_len)
+            request.prefill_tokens_done += chunk_len
+            request.num_prefill_steps += 1
+            entries.append((request, slots))
+            budget -= chunk_len
+
         if not can_admit:
             return budget
-        seq_limit = 1 if self.mode == "serial" else self.config.max_num_seqs
         while self.waiting:
             if len(self.running) >= seq_limit:
                 if self.waiting:
                     self.stats["admission_blocked_seqs"] += 1
                 break
             request = self.waiting[0]
-            prompt_len = request.num_prompt_tokens
-            if prompt_len > budget:
-                self.stats["admission_blocked_budget"] += 1
+            if request.request_id in self._preempted_this_step:
                 break
+            prompt_len = request.num_prompt_tokens
+            if self.chunked_prefill:
+                if budget < 1:
+                    self.stats["admission_blocked_budget"] += 1
+                    break
+                chunk_len = min(prompt_len, budget)
+            else:
+                if prompt_len > budget:
+                    self.stats["admission_blocked_budget"] += 1
+                    break
+                chunk_len = prompt_len
             if not self._can_reserve(prompt_len):
                 self.stats["admission_blocked_blocks"] += 1
                 logger.debug(
@@ -212,15 +262,38 @@ class ContinuousScheduler(BaseScheduler):
 
             block_table = self._make_block_table(request)
             request.block_table = block_table
-            slots = block_table.append_slots(prompt_len)
+            block_table.append_slots(prompt_len)  # reserve the full prompt up front
+            slots = block_table.slots_for(0, chunk_len)
             self.waiting.popleft()
             request.mark_running()
+            request.prefill_tokens_done = chunk_len
             request.num_prefill_steps += 1
             self.running.append(request)
             self.stats["admissions"] += 1
             entries.append((request, slots))
-            budget -= prompt_len
+            budget -= chunk_len
         return budget
+
+    def _preempt_one(self, current: Request) -> bool:
+        """Evict one running request (recompute policy) to make room for decode."""
+        for victim in reversed(list(self.running)):
+            if victim is current or victim.is_finished or victim.block_table is None:
+                continue
+            victim.block_table.release()
+            victim.block_table = None
+            self.running.remove(victim)
+            victim.reset_for_preemption()
+            self.waiting.append(victim)
+            self._preempted_this_step.add(victim.request_id)
+            self.stats["preemptions"] += 1
+            logger.info(
+                "preempted request %s to make room for %s (free_blocks=%d)",
+                victim.request_id,
+                current.request_id,
+                self.allocator.num_free_blocks,
+            )
+            return True
+        return False
 
     # -- block accounting -------------------------------------------------
     def _blocks_for(self, num_tokens: int) -> int:
@@ -250,14 +323,17 @@ class ContinuousScheduler(BaseScheduler):
     def _build_plan(self, phase: str, entries: list[tuple[Request, torch.Tensor]]) -> BatchPlan:
         requests = [request for request, _ in entries]
         slot_mapping = torch.cat([slots for _, slots in entries]).to(self.device)
-        q_lens = torch.tensor(
-            [request.num_prompt_tokens if phase == "prefill" else 1 for request in requests],
-            dtype=torch.long,
-        )
-        kv_lens = torch.tensor(
-            [request.block_table.num_tokens for request in requests],  # type: ignore[union-attr]
-            dtype=torch.long,
-        )
+        if phase == "prefill":
+            q_lens = torch.tensor([int(slots.numel()) for _, slots in entries], dtype=torch.long)
+            kv_lens = torch.tensor([request.prefill_tokens_done for request in requests], dtype=torch.long)
+            token_starts = [request.prefill_tokens_done - int(slots.numel()) for request, slots in entries]
+        else:
+            q_lens = torch.ones(len(requests), dtype=torch.long)
+            kv_lens = torch.tensor(
+                [request.block_table.num_tokens for request in requests],  # type: ignore[union-attr]
+                dtype=torch.long,
+            )
+            token_starts = None
         block_tables = None
         if self.cache_config.backend == "paged":
             max_blocks = max(request.block_table.num_blocks for request in requests)  # type: ignore[union-attr]
@@ -274,6 +350,7 @@ class ContinuousScheduler(BaseScheduler):
             q_lens=q_lens,
             kv_lens=kv_lens,
             block_tables=block_tables,
+            token_starts=token_starts,
         )
 
     # -- completion -------------------------------------------------------
@@ -322,6 +399,7 @@ class ContinuousScheduler(BaseScheduler):
         """Return to the empty state (used between benchmark repeats)."""
         self.waiting.clear()
         self.running.clear()
+        self._preempted_this_step.clear()
         self.step_index = 0
         self.allocator.reset()
         for key in self.stats:
