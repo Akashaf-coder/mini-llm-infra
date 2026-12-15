@@ -141,6 +141,7 @@ class TritonAttentionBackend:
     """
 
     name = "triton"
+    supports_paged_cache = False
 
     def __init__(self, *, block_n: int = 128, num_warps: int = 4, num_stages: int = 2) -> None:
         if block_n <= 0:

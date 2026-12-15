@@ -80,6 +80,7 @@ class KVCache(Protocol):
     num_blocks: int
     dtype: torch.dtype
     device: torch.device
+    storage_kind: str
 
     def write(
         self,
@@ -103,6 +104,9 @@ class KVCache(Protocol):
         layer_idx: int,
         seq_lens: torch.Tensor,
         block_tables: torch.Tensor | None = None,
+        *,
+        length: int | None = None,
+        validate: bool = True,
     ) -> KVCacheView:
         """Read the physical slots owned by a batch of requests for one layer."""
 
@@ -209,6 +213,9 @@ class FlatSlotKVCache:
         layer_idx: int,
         seq_lens: torch.Tensor,
         block_tables: torch.Tensor | None = None,
+        *,
+        length: int | None = None,
+        validate: bool = True,
     ) -> KVCacheView:
         raise NotImplementedError
 

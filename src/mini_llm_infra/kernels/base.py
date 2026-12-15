@@ -28,6 +28,7 @@ class AttentionBackend(Protocol):
     """A drop-in attention kernel."""
 
     name: str
+    supports_paged_cache: bool
 
     def forward(
         self,

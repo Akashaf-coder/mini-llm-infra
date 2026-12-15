@@ -1,0 +1,10 @@
+benchmark: paged_decode
+args:
+  device: cuda
+  config: configs/qwen2_0_5b.yaml
+  repeat: 30
+  warmup: 10
+  seq-lens: 128,512,1024,2048
+  batch: 8
+  block-size: 16
+  backends: sdpa,triton_paged

@@ -12,8 +12,8 @@ the benchmark (``padding_waste``) instead of being hidden.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import torch
 
@@ -38,6 +38,10 @@ class AttentionMetadata:
             ``None`` for the contiguous cache.
         logit_indices: ``[batch]`` index of the last valid token per row in the
             flattened ``[batch * q_len]`` token order.
+        needs_token_select: whether ``token_indices`` must be used to compact padded
+            query tokens before the cache write.  Inputs built for decode have no
+            padding, so the builder sets this ``False`` and ``Attention`` skips an
+            ``index_select`` per layer.
     """
 
     phase: Phase
@@ -47,6 +51,15 @@ class AttentionMetadata:
     token_indices: torch.Tensor
     block_tables: torch.Tensor | None = None
     logit_indices: torch.Tensor | None = None
+    needs_token_select: bool = True
+    _prepared_for: tuple[int, int] | None = field(default=None, init=False, repr=False, compare=False)
+    _prepared_uniform: bool = field(default=False, init=False, repr=False, compare=False)
+    _boolean_masks: dict[tuple[int, int], torch.Tensor | None] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _additive_masks: dict[tuple[int, int, torch.dtype], torch.Tensor | None] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if self.phase not in ("prefill", "decode"):
@@ -98,6 +111,80 @@ class AttentionMetadata:
     def causal_offset(self) -> torch.Tensor:
         """``[batch]`` number of cached tokens that precede the first query."""
         return self.kv_lens - self.q_lens
+
+    # -- per-step precomputation ------------------------------------------
+    def prepare(self, q_len: int, cache: Any | None = None) -> int:
+        """Resolve batch-uniformity and cache bounds *once* per forward pass.
+
+        Everything the attention backends used to ask per layer (``q_lens ==
+        q_len``, ``kv_lens == kv_len``, ``block_tables`` range) is queried here
+        once, and the resulting mask tensors are cached.  On CUDA every one of
+        those queries was a host-device synchronisation, so doing them per layer
+        (once per attention layer per step) dominated decode latency.
+
+        Args:
+            q_len: padded query width of this forward pass.
+            cache: optional cache; when paged, block-table ids are validated once
+                here instead of once per layer inside ``PagedKVCache.read``.
+
+        Returns:
+            The padded key/context width (``max(kv_lens)``).
+        """
+        kv_len = int(self.kv_lens.max()) if self.kv_lens.numel() else 0
+        if cache is not None and self.block_tables is not None:
+            if hasattr(cache, "num_blocks"):
+                num_blocks = int(cache.num_blocks)
+            else:
+                num_blocks = int(self.block_tables.max()) + 1
+            table_max = int(self.block_tables.max()) if self.block_tables.numel() else 0
+            table_min = int(self.block_tables.min()) if self.block_tables.numel() else 0
+            if table_max >= num_blocks or table_min < 0:
+                raise IndexError(
+                    f"block table ids out of range [0, {num_blocks}): min={table_min} max={table_max}"
+                )
+        key = (q_len, kv_len)
+        if self._prepared_for != key:
+            self._prepared_for = key
+            self._prepared_uniform = bool((self.q_lens == q_len).all()) and bool(
+                (self.kv_lens == kv_len).all()
+            )
+            self._boolean_masks.clear()
+            self._additive_masks.clear()
+        return kv_len
+
+    def prepared_kv_len(self) -> int | None:
+        """The context width cached by the last :meth:`prepare` call."""
+        return None if self._prepared_for is None else self._prepared_for[1]
+
+    def uniform_batch(self, q_len: int, kv_len: int) -> bool:
+        """Whether every row is full-length at this ``(q_len, kv_len)``."""
+        if self._prepared_for != (q_len, kv_len):
+            self.prepare(q_len)
+        if self._prepared_for != (q_len, kv_len):
+            return False
+        return self._prepared_uniform
+
+    def boolean_mask(self, q_len: int, kv_len: int) -> torch.Tensor | None:
+        """Cached ``[B, 1, q_len, kv_len]`` bool mask for SDPA."""
+        uniform = self.uniform_batch(q_len, kv_len)
+        key = (q_len, kv_len)
+        if key not in self._boolean_masks:
+            from mini_llm_infra.kernels.mask import boolean_mask  # noqa: PLC0415
+
+            self._boolean_masks[key] = boolean_mask(self.q_lens, self.kv_lens, q_len, kv_len, uniform=uniform)
+        return self._boolean_masks[key]
+
+    def additive_mask(self, q_len: int, kv_len: int, dtype: torch.dtype) -> torch.Tensor | None:
+        """Cached ``[B, 1, q_len, kv_len]`` additive mask for the eager kernel."""
+        uniform = self.uniform_batch(q_len, kv_len)
+        key = (q_len, kv_len, dtype)
+        if key not in self._additive_masks:
+            from mini_llm_infra.kernels.mask import additive_mask  # noqa: PLC0415
+
+            self._additive_masks[key] = additive_mask(
+                self.q_lens, self.kv_lens, q_len, kv_len, dtype, uniform=uniform
+            )
+        return self._additive_masks[key]
 
     def __repr__(self) -> str:
         return (

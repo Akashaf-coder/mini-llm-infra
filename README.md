@@ -2,7 +2,7 @@
 
 A teaching-grade, single-node LLM inference engine: a correct decoder-only
 Transformer, a contiguous **and** a paged KV cache, FCFS continuous batching,
-three attention backends, a Triton teaching kernel, and a real Qwen2-0.5B
+four attention backends, Triton teaching kernels, and a real Qwen2-0.5B
 adapter — with a benchmark suite that leaves raw data for every claim.
 
 The project is built around one rule: **every optimisation has a switchable
@@ -20,7 +20,7 @@ README is written unless it is in `results/` as raw data.
 | Scheduling | serial, static batching, continuous batching (FCFS), all one scheduler | serial |
 | Attention | `eager`, `sdpa`, `triton` (decode, online softmax) | `eager` |
 | Real model | Qwen2-0.5B adapter, bit-exact logits vs Hugging Face | HF `Qwen2ForCausalLM` |
-| Kernels | Triton: decode attention + vector add + row softmax + tiled matmul | PyTorch equivalents |
+| Kernels | Triton: dense decode attention, `triton_paged` direct-block decode, vector add + row softmax + tiled matmul | PyTorch equivalents |
 | Benchmarks | KV cache, paged KV, scheduler, attention, serving | see table above |
 
 Everything runs on Mac CPU (and MPS) for development; formal GPU numbers come from a
@@ -30,7 +30,7 @@ CUDA host via one bootstrap script.
 
 ```bash
 uv sync --extra dev                             # Python 3.12 + deps from uv.lock
-uv run pytest -m "not gpu" -q                   # 241 CPU/MPS tests
+uv run pytest -m "not gpu" -q                   # 252 CPU/MPS tests
 uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
 
@@ -210,7 +210,8 @@ checklist.
 * The CPU/MPS experiments use a 0.8M-parameter random-weight model; host overhead
   dominates, so only **relative** comparisons are claimed.
 * Prefill batches are right-padded → wasted FLOPs on mixed lengths (measured).
-* Paged reads gather before attention → an extra copy (measured).
+* Paged reads gather before attention in the default path; the optional
+  `triton_paged` backend reads blocks directly in decode (prefill still gathers).
 * No preemption: a KV-starved request stalls and eventually raises.
 * The Triton kernel covers decode only; prefill falls back to eager and is counted.
 * vLLM/SGLang are **not** compared against; only Hugging Face is.

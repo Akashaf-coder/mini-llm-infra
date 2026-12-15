@@ -54,6 +54,8 @@ run() {
 run bench_kv_cache --prompt-lens 128,512,1024,2048 --output-lens 32,128,256
 run bench_paged_kv
 run bench_attention --backends eager,sdpa,triton --seq-lens 128,512,1024,2048
+run bench_paged_decode --backends sdpa,triton_paged --seq-lens 128,512,1024,2048 --batch 8 \
+    --block-size 16 --config configs/qwen2_0_5b.yaml
 run bench_scheduler --concurrency 1,2,4,8,16
 run bench_serving --num-requests 8 --prompt-len 512 --output-len 128
 

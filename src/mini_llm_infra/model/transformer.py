@@ -170,6 +170,10 @@ class CausalLMModel(nn.Module):
             )
         if metadata is None:
             metadata = default_metadata(batch, seq, cache is not None, self.device)
+        if cache is not None:
+            metadata.prepare(seq, cache=cache)
+        else:
+            metadata.prepare(seq)
 
         input_ids = input_ids.to(self.device)
         positions = positions.to(self.device)

@@ -15,7 +15,7 @@ from typing import Any, Literal, get_args
 
 import torch
 
-AttentionBackendName = Literal["eager", "sdpa", "triton"]
+AttentionBackendName = Literal["eager", "sdpa", "triton", "triton_paged"]
 CacheBackendName = Literal["contiguous", "paged"]
 SchedulingPolicy = Literal["fcfs"]
 

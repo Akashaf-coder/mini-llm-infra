@@ -31,6 +31,8 @@ def visible_mask(
     kv_lens: torch.Tensor,
     q_len: int,
     kv_len: int,
+    *,
+    uniform: bool | None = None,
 ) -> torch.Tensor | None:
     """``[B, 1, q_len, kv_len]`` bool mask (``True`` = attend), or ``None``.
 
@@ -42,7 +44,8 @@ def visible_mask(
     """
     if q_lens.numel() == 0:
         raise ValueError("mask construction requires at least one request")
-    uniform = bool((q_lens == q_len).all()) and bool((kv_lens == kv_len).all())
+    if uniform is None:
+        uniform = bool((q_lens == q_len).all()) and bool((kv_lens == kv_len).all())
     if uniform and q_len == 1:
         return None  # pure decode fast path: every row sees all written keys
     device = q_lens.device
@@ -65,11 +68,13 @@ def additive_mask(
     q_len: int,
     kv_len: int,
     dtype: torch.dtype,
+    *,
+    uniform: bool | None = None,
 ) -> torch.Tensor | None:
     """``[B, 1, q_len, kv_len]`` additive mask (0 = attend), or ``None``."""
     if dtype not in _FLOAT_DTYPES:
         raise TypeError(f"unsupported mask dtype {dtype}")
-    visible = visible_mask(q_lens, kv_lens, q_len, kv_len)
+    visible = visible_mask(q_lens, kv_lens, q_len, kv_len, uniform=uniform)
     if visible is None:
         return None
     mask = torch.zeros(visible.shape, dtype=dtype, device=visible.device)
@@ -81,9 +86,11 @@ def boolean_mask(
     kv_lens: torch.Tensor,
     q_len: int,
     kv_len: int,
+    *,
+    uniform: bool | None = None,
 ) -> torch.Tensor | None:
     """Alias with an explicit name for SDPA (bool masks mean ``True`` = attend)."""
-    return visible_mask(q_lens, kv_lens, q_len, kv_len)
+    return visible_mask(q_lens, kv_lens, q_len, kv_len, uniform=uniform)
 
 
 def causal_mask(q_len: int, kv_len: int, device: torch.device | None = None) -> torch.Tensor:

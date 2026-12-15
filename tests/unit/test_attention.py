@@ -202,6 +202,27 @@ def test_additive_mask_uses_min_and_none_fast_path() -> None:
     assert mask[0, 0, 2, 0] == 0.0
 
 
+def test_metadata_prepares_uniformity_and_caches_masks() -> None:
+    meta = _metadata([3, 5], [3, 5])
+    assert meta.prepare(5) == 5
+    assert meta.prepared_kv_len() == 5
+    assert meta.uniform_batch(5, 5) is False
+    bool_mask = meta.boolean_mask(5, 5)
+    assert bool_mask is meta.boolean_mask(5, 5)
+    assert torch.equal(bool_mask, visible_mask(meta.q_lens, meta.kv_lens, 5, 5))
+    additive = meta.additive_mask(5, 5, torch.float32)
+    assert additive is meta.additive_mask(5, 5, torch.float32)
+    assert torch.equal(additive, additive_mask(meta.q_lens, meta.kv_lens, 5, 5, torch.float32))
+
+
+def test_metadata_decode_uniform_fast_path_has_no_mask() -> None:
+    meta = _metadata([1, 1], [5, 5], phase="decode", slots=2)
+    meta.prepare(1)
+    assert meta.uniform_batch(1, 5) is True
+    assert meta.boolean_mask(1, 5) is None
+    assert meta.additive_mask(1, 5, torch.float32) is None
+
+
 def test_metadata_validation() -> None:
     with pytest.raises(ValueError, match="phase"):
         AttentionMetadata(

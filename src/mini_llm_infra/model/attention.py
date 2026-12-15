@@ -23,6 +23,8 @@ Layouts::
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import torch
 from torch import nn
 
@@ -113,8 +115,28 @@ class Attention(nn.Module):
             )
         else:
             self._write_cache(cache, k, v, metadata)
-            view = cache.read(self.layer_idx, metadata.kv_lens, metadata.block_tables)
-            out = self.backend.forward(q, view.k, view.v, metadata=metadata, scale=self.scale)
+            if (
+                metadata.phase == "decode"
+                and cache.storage_kind == "paged"
+                and self.backend.supports_paged_cache
+            ):
+                paged_backend = cast(Any, self.backend)
+                out = paged_backend.forward_paged(
+                    q,
+                    cache,
+                    metadata=metadata,
+                    scale=self.scale,
+                    layer_idx=self.layer_idx,
+                )
+            else:
+                view = cache.read(
+                    self.layer_idx,
+                    metadata.kv_lens,
+                    metadata.block_tables,
+                    length=metadata.prepared_kv_len(),
+                    validate=False,
+                )
+                out = self.backend.forward(q, view.k, view.v, metadata=metadata, scale=self.scale)
 
         out = out.transpose(1, 2).reshape(batch, seq, self.num_heads * self.head_dim)
         return self.o_proj(out)
@@ -136,8 +158,16 @@ class Attention(nn.Module):
         slots = metadata.slot_mapping
         if slots.device != device:
             slots = slots.to(device)
-        flat_k = k.reshape(-1, self.num_kv_heads, self.head_dim).index_select(0, indices)
-        flat_v = v.reshape(-1, self.num_kv_heads, self.head_dim).index_select(0, indices)
+        if metadata.needs_token_select:
+            flat_k = k.reshape(-1, self.num_kv_heads, self.head_dim).index_select(0, indices)
+            flat_v = v.reshape(-1, self.num_kv_heads, self.head_dim).index_select(0, indices)
+        else:
+            flat_k = k.reshape(-1, self.num_kv_heads, self.head_dim)
+            flat_v = v.reshape(-1, self.num_kv_heads, self.head_dim)
+            if flat_k.shape[0] != slots.numel():
+                raise ValueError(
+                    f"needs_token_select=False but got {flat_k.shape[0]} tokens for {slots.numel()} slots"
+                )
         cache.write(self.layer_idx, flat_k, flat_v, slots)
 
 

@@ -27,7 +27,7 @@ InferenceEngine ─────────────────────�
   └── LM head ────────────────────────────────────────────────┘
         │
         ▼
-  Attention backend: eager | sdpa | triton
+  Attention backend: eager | sdpa | triton | triton_paged
 ```
 
 The engine never does tensor maths; the model never allocates memory. The only
@@ -73,6 +73,11 @@ the only component that changes status.
    * decode: `q_len = 1` per request, `positions = kv_len - 1`;
    * `token_indices` (which padded positions are real) and `logit_indices` (last valid
      position per row).
+   `CausalLMModel.forward` calls `metadata.prepare(seq, cache)` once: it resolves
+   batch uniformity, validates block-table bounds and precomputes/caches the
+   attention masks.  Backends and `cache.read(..., length=..., validate=False)` then
+   reuse that result instead of synchronising per layer (P0: see
+   `docs/decisions/0008-p0-step-overhead.md`).
 3. `ModelRunner.prefill/decode` → one forward → logits `[batch, vocab]`.
 4. `Sampler` picks one token per request; `Request.append_output_token` records its
    timestamp (TTFT for the first one, ITL for the rest).
@@ -97,15 +102,21 @@ if cache is None:  # reference path: attention over the current batch only
     out = backend(q, kᵀ, vᵀ, metadata)
 else:
     cache.write(layer_idx, k[token_indices], v[token_indices], slot_mapping)  # (1)
-    view = cache.read(layer_idx, kv_lens, block_tables)  # (2)
-    out = backend(q, view.k, view.v, metadata)  # (3)
+    if decode and cache is paged and backend.supports_paged_cache:
+        out = backend.forward_paged(q, cache, metadata, layer_idx)  # direct block reads
+    else:
+        view = cache.read(layer_idx, kv_lens, block_tables)  # (2)
+        out = backend(q, view.k, view.v, metadata)  # (3)
 ```
 
 1. **write**: only the *valid* tokens of the batch are scattered, using
    `slot_mapping` produced by the scheduler. Padded positions are never written.
 2. **read**: `contiguous` returns a view of the request's region (no copy);
-   `paged` gathers blocks into a dense `[B, Hkv, max_len, D]` tensor. Version 1
-   gathers first, then runs the kernel — the copy is measured.
+   `paged` gathers blocks into a dense `[B, Hkv, max_len, D]` tensor. The
+   `triton_paged` backend bypasses this gather during decode and reads blocks
+   directly through the block table (`supports_paged_cache = True`,
+   `forward_paged`); prefill still uses the gather path. The gather cost remains
+   measured by `bench_paged_decode`.
 3. **kernel**: the backend sees identical inputs for both cache types, so switching
    `eager → sdpa` changes exactly one variable.
 

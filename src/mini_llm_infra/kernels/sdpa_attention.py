@@ -23,7 +23,6 @@ import torch
 import torch.nn.functional as F
 
 from mini_llm_infra.kernels.base import repeat_kv
-from mini_llm_infra.kernels.mask import boolean_mask
 from mini_llm_infra.model.metadata import AttentionMetadata
 
 
@@ -31,6 +30,7 @@ class SDPAAttentionBackend:
     """Fused scaled dot-product attention via ``torch.nn.functional``."""
 
     name = "sdpa"
+    supports_paged_cache = False
 
     def __init__(self, *, enable_gqa_repeat: bool = True) -> None:
         # PyTorch >= 2.5 supports native GQA in SDPA; repeating KV heads is the
@@ -48,7 +48,7 @@ class SDPAAttentionBackend:
     ) -> torch.Tensor:
         q_len = q.shape[2]
         kv_len = k.shape[2]
-        uniform = bool((metadata.q_lens == q_len).all()) and bool((metadata.kv_lens == kv_len).all())
+        uniform = metadata.uniform_batch(q_len, kv_len)
 
         if self.enable_gqa_repeat:
             num_groups = q.shape[1] // k.shape[1]
@@ -65,7 +65,7 @@ class SDPAAttentionBackend:
                 q, k, v, attn_mask=None, is_causal=True, scale=scale, enable_gqa=enable_gqa
             )
         else:
-            mask = boolean_mask(metadata.q_lens, metadata.kv_lens, q_len, kv_len)
+            mask = metadata.boolean_mask(q_len, kv_len)
             out = F.scaled_dot_product_attention(
                 q, k, v, attn_mask=mask, is_causal=False, scale=scale, enable_gqa=enable_gqa
             )

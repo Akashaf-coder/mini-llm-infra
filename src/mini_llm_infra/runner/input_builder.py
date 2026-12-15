@@ -96,6 +96,7 @@ class InputBuilder:
             token_indices=token_indices,
             block_tables=plan.block_tables.to(self.device) if plan.block_tables is not None else None,
             logit_indices=logit_indices,
+            needs_token_select=True,
         )
         return ModelInput(
             input_ids=input_ids,
@@ -126,6 +127,7 @@ class InputBuilder:
             token_indices=torch.arange(batch, dtype=torch.long, device=self.device),
             block_tables=plan.block_tables.to(self.device) if plan.block_tables is not None else None,
             logit_indices=torch.arange(batch, dtype=torch.long, device=self.device),
+            needs_token_select=False,
         )
         return ModelInput(
             input_ids=input_ids,

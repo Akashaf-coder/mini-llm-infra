@@ -17,7 +17,6 @@ from __future__ import annotations
 import torch
 
 from mini_llm_infra.kernels.base import repeat_kv
-from mini_llm_infra.kernels.mask import additive_mask
 from mini_llm_infra.model.metadata import AttentionMetadata
 
 
@@ -25,6 +24,7 @@ class EagerAttentionBackend:
     """Naive ``softmax(QK^T / sqrt(d)) V`` with explicit materialisation."""
 
     name = "eager"
+    supports_paged_cache = False
 
     def forward(
         self,
@@ -40,13 +40,7 @@ class EagerAttentionBackend:
         v = repeat_kv(v, num_groups)
 
         scores = torch.matmul(q, k.transpose(-2, -1)) * scale
-        mask = additive_mask(
-            metadata.q_lens,
-            metadata.kv_lens,
-            q_len=q.shape[2],
-            kv_len=k.shape[2],
-            dtype=scores.dtype,
-        )
+        mask = metadata.additive_mask(q.shape[2], k.shape[2], scores.dtype)
         if mask is not None:
             scores = scores + mask
         probs = torch.softmax(scores, dim=-1, dtype=torch.float32).to(q.dtype)

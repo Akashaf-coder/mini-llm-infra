@@ -39,6 +39,9 @@ class PagedKVCache(FlatSlotKVCache):
         layer_idx: int,
         seq_lens: torch.Tensor,
         block_tables: torch.Tensor | None = None,
+        *,
+        length: int | None = None,
+        validate: bool = True,
     ) -> KVCacheView:
         """Gather the physical blocks of each request into a dense view."""
         self._check_layer(layer_idx)
@@ -47,13 +50,17 @@ class PagedKVCache(FlatSlotKVCache):
                 "paged cache read requires block_tables [batch, num_blocks]; "
                 "the physical location of logical tokens is not derivable from seq_lens alone"
             )
-        seq_lens = self._validate_seq_lens(seq_lens, self.num_slots)
+        if validate:
+            seq_lens = self._validate_seq_lens(seq_lens, self.num_slots)
         batch = int(seq_lens.numel())
         if block_tables.dim() != 2 or block_tables.shape[0] != batch:
             raise ValueError(
                 f"block_tables must be [batch={batch}, num_blocks], got {tuple(block_tables.shape)}"
             )
-        length = int(seq_lens.max())
+        if length is None:
+            length = int(seq_lens.max()) if seq_lens.numel() else 0
+        if length > self.num_slots:
+            raise ValueError(f"length {length} exceeds capacity {self.num_slots}")
         if length == 0:
             empty = torch.empty(
                 (batch, self.num_kv_heads, 0, self.head_dim), dtype=self.dtype, device=self.device
@@ -67,7 +74,7 @@ class PagedKVCache(FlatSlotKVCache):
                 f"to cover {length} tokens (block_size={self.block_size})"
             )
         tables = block_tables[:, :blocks_per_req].to(device=self.device, dtype=torch.long)
-        if int(tables.max()) >= self.num_blocks or int(tables.min()) < 0:
+        if validate and (int(tables.max()) >= self.num_blocks or int(tables.min()) < 0):
             raise IndexError(
                 f"block table ids out of range [0, {self.num_blocks}): "
                 f"min={int(tables.min())} max={int(tables.max())}"

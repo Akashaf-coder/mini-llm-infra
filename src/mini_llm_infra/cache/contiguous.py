@@ -48,6 +48,9 @@ class ContiguousKVCache(FlatSlotKVCache):
         layer_idx: int,
         seq_lens: torch.Tensor,
         block_tables: torch.Tensor | None = None,  # noqa: ARG002 - paged-only argument
+        *,
+        length: int | None = None,
+        validate: bool = True,
     ) -> KVCacheView:
         """Return ``[batch, num_kv_heads, max_seq_len_used, head_dim]`` views.
 
@@ -55,11 +58,15 @@ class ContiguousKVCache(FlatSlotKVCache):
         request's region is determined by its batch row, not by blocks.
         """
         self._check_layer(layer_idx)
-        seq_lens = self._validate_seq_lens(seq_lens, self.max_seq_len)
+        if validate:
+            seq_lens = self._validate_seq_lens(seq_lens, self.max_seq_len)
         batch = int(seq_lens.numel())
         if batch > self.max_num_seqs:
             raise ValueError(f"batch size {batch} exceeds configured max_num_seqs {self.max_num_seqs}")
-        length = int(seq_lens.max())
+        if length is None:
+            length = int(seq_lens.max()) if seq_lens.numel() else 0
+        if length > self.max_seq_len:
+            raise ValueError(f"length {length} exceeds max_seq_len {self.max_seq_len}")
         # ``storage[layer, 0]`` is a flat contiguous slot array; reshaping it to
         # [seqs, seq_len, heads, head_dim] makes a request's region a plain slice.
         flat_k = self.storage[layer_idx, 0].view(

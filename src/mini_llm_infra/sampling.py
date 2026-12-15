@@ -71,8 +71,14 @@ class Sampler:
         if generators is not None and len(generators) != batch:
             raise ValueError(f"got {len(generators)} generators for batch {batch}")
 
-        tokens: list[int] = []
         working = logits.float() if logits.dtype != torch.float32 else logits
+        if all(param.is_greedy for param in params):
+            # One device-to-host copy for the whole batch.  The per-row loop below
+            # calls ``.item()`` once per request, which is one CUDA synchronisation
+            # per request per decode step -- a measurable cost at batch 8.
+            return [int(token) for token in torch.argmax(working, dim=-1).tolist()]
+
+        tokens: list[int] = []
         for row, param in enumerate(params):
             row_logits = working[row]
             if param.is_greedy:

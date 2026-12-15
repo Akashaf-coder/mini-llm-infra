@@ -13,7 +13,7 @@ from mini_llm_infra.kernels.base import AttentionBackend, repeat_kv
 from mini_llm_infra.kernels.eager_attention import EagerAttentionBackend
 from mini_llm_infra.kernels.sdpa_attention import SDPAAttentionBackend, active_sdpa_backend
 
-BACKEND_NAMES = ("eager", "sdpa", "triton")
+BACKEND_NAMES = ("eager", "sdpa", "triton", "triton_paged")
 
 
 def build_attention_backend(name: str) -> AttentionBackend:
@@ -46,6 +46,23 @@ def build_attention_backend(name: str) -> AttentionBackend:
         if not torch.cuda.is_available():
             raise RuntimeError("attention backend 'triton' requires a CUDA device; none is visible here")
         return TritonAttentionBackend()
+    if key == "triton_paged":
+        from mini_llm_infra.kernels.triton_paged_attention import (  # noqa: PLC0415
+            HAS_TRITON,
+            TRITON_IMPORT_ERROR,
+            TritonPagedAttentionBackend,
+        )
+
+        if not HAS_TRITON:
+            raise RuntimeError(
+                "attention backend 'triton_paged' requires Triton "
+                f"(import error: {TRITON_IMPORT_ERROR}); run it on a CUDA host"
+            )
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "attention backend 'triton_paged' requires a CUDA device; none is visible here"
+            )
+        return TritonPagedAttentionBackend()
     raise ValueError(f"unknown attention backend {name!r}; expected one of {BACKEND_NAMES}")
 
 

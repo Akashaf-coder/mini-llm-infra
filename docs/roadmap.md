@@ -12,7 +12,7 @@ work is a decision, not an accident.
 | Prefix cache | sharing complicates block ownership | content hashing, refcounted blocks, COW |
 | Preemption / swap | v1 stalls instead of evicting | recompute or swap policy, request re-queue |
 | Speculative decoding | needs a draft model and rollback | KV rollback, acceptance accounting |
-| Chunked/paged attention kernel | gather-first is a known cost | varlen kernel reading pages directly |
+| Chunked/paged attention kernel | decode direct-block-read kernel implemented as `triton_paged`; prefill still gathers | varlen prefill kernel reading pages directly |
 | FlashAttention-style prefill | current Triton path is decode-only | tiled causal kernel with masks |
 
 ## Systems features
@@ -22,7 +22,7 @@ work is a decision, not an accident.
 | Multi-GPU (TP/PP) | single-node teaching scope | collectives, sharding, all-reduce |
 | OpenAI-compatible HTTP API | not part of the acceptance criteria | streaming, auth, rate limits, metrics |
 | Quantization (int8/fp8) | orthogonal to the mechanisms being studied | calibration, kernels, accuracy study |
-| CUDA graphs | launch overhead is visible in our numbers | capture/replay + allocator interaction |
+| CUDA graphs | launch overhead is visible in our numbers; the P0 work starts with sync/mask/gather reductions and leaves graphs for the next step | capture/replay + allocator interaction |
 | Persistent request store | teaching scope | DB, retries, idempotency |
 
 ## Measurement work
@@ -44,5 +44,5 @@ work is a decision, not an accident.
    `max_stalled_steps` steps, then raises. A serving system would preempt instead.
 4. **Static batching holds blocks**: finished requests in a static batch keep their
    KV memory until the whole batch finishes (by design, to measure the effect).
-5. **Triton prefill falls back to eager**: reported via `prefill_fallbacks`.
+5. **Triton prefill falls back to eager**: reported via `prefill_fallbacks`; `triton_paged` is also decode-only.
 6. **CPU/MPS numbers are host-overhead dominated** for the tiny model.

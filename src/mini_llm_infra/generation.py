@@ -197,6 +197,7 @@ def generate_greedy_with_cache(
                 else None
             ),
             logit_indices=torch.zeros(1, dtype=torch.long, device=device),
+            needs_token_select=False,
         )
         step_input = torch.tensor([[token]], dtype=torch.long, device=device)
         step_positions = torch.tensor([[kv_len - 1]], dtype=torch.long, device=device)
@@ -284,6 +285,7 @@ def cached_step_logits(
                 table.block_table_tensor(table.num_blocks).unsqueeze(0).to(device) if paged else None
             ),
             logit_indices=torch.zeros(1, dtype=torch.long, device=device),
+            needs_token_select=False,
         )
         step_input = torch.tensor([[token_ids[offset]]], dtype=torch.long, device=device)
         step_positions = torch.tensor([[kv_len - 1]], dtype=torch.long, device=device)
