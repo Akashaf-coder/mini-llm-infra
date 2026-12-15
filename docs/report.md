@@ -24,7 +24,7 @@ GPU data: `results/2026-11-19/`.
 | Ops | env fingerprint, model download, benchmark dispatcher, plotting, table extraction, profiler, cloud bootstrap | `scripts/` |
 
 Code: 5.5 k lines `src/`, 2.7 k lines tests, 2.6 k lines benchmarks/scripts.
-Tests: **231 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
+Tests: **241 CPU/MPS + 16 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
 kernel's addressing is verified on CPU by a stride-accurate simulation
 (`tests/unit/test_triton_kernel_logic.py`); the kernel itself needs CUDA.
 
@@ -219,7 +219,7 @@ engineering, not algorithmic — and it is the honest headline of the GPU work.
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-uv run pytest -m "not gpu" -q                 # 231 passed
+uv run pytest -m "not gpu" -q                 # 241 passed
 uv run python scripts/download_model.py       # Qwen2-0.5B, 1 GB
 uv run pytest tests/parity/test_hf_qwen2.py   # bit-exact vs HF
 uv run python benchmarks/bench_scheduler.py --device cpu --arrival poisson \

@@ -43,6 +43,11 @@ include = ["mini_llm_infra*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The repo root must be importable so tests can import `benchmarks.*` and `scripts.*`
+# exactly as they would when the project is checked out. Without this, `python -m pytest`
+# works (cwd is on sys.path) while the `pytest` console script does not -- which is how CI
+# first failed.
+pythonpath = ["."]
 addopts = "-ra --strict-markers"
 markers = [
     "gpu: requires an NVIDIA CUDA device",

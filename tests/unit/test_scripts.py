@@ -27,6 +27,7 @@ PYTHON_SCRIPTS = [
     "summarize_results.py",
     "profile_attention.py",
     "preflight_gpu.py",
+    "tune_triton_kernel.py",
 ]
 SHELL_SCRIPTS = ["bootstrap_autodl.sh", "run_gpu_benchmarks.sh"]
 

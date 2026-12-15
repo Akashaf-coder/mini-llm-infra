@@ -6,9 +6,8 @@ PY := .venv/bin/python
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed 's/:.*## / -> /'
 
-install:  ## create .venv and install dev dependencies
-	uv venv --python 3.12 .venv
-	uv pip install --python .venv/bin/python -e ".[dev]"
+install:  ## create .venv from uv.lock and install dev dependencies
+	uv sync --extra dev
 
 test:  ## CPU test suite (excludes GPU-marked tests)
 	$(PY) -m pytest -m "not gpu" -q

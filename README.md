@@ -29,13 +29,13 @@ CUDA host via one bootstrap script.
 ## 2. Quickstart (Mac, no GPU, no downloads)
 
 ```bash
-# Python 3.12 + deps inside ./.venv (uv is the only external requirement)
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
-
-.venv/bin/python -m pytest -m "not gpu" -q      # full CPU suite
-.venv/bin/python examples/generate_tiny.py      # tiny model, greedy generation
+uv sync --extra dev                             # Python 3.12 + deps from uv.lock
+uv run pytest -m "not gpu" -q                   # 241 CPU/MPS tests
+uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
+
+`uv.lock` is committed, so `uv sync` installs exactly the versions the CI job and the
+benchmarks were run with.
 
 > On Apple Silicon `--device auto` picks MPS. For this 0.8 M-parameter model MPS is
 > **slower** than CPU (per-op launch overhead dominates — measured in
@@ -44,10 +44,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 Real model (≈1 GB download, needs network):
 
 ```bash
-.venv/bin/python scripts/download_model.py --repo Qwen/Qwen2-0.5B
-.venv/bin/python examples/generate_qwen2.py --model-path models/Qwen2-0.5B \
+uv run python scripts/download_model.py --repo Qwen/Qwen2-0.5B
+uv run python examples/generate_qwen2.py --model-path models/Qwen2-0.5B \
     --prompt "The capital of France is" --max-new-tokens 24
-.venv/bin/python -m pytest tests/parity/test_hf_qwen2.py -q
+uv run pytest tests/parity/test_hf_qwen2.py -q
 ```
 
 ## 3. Architecture in one page
@@ -161,15 +161,15 @@ tuning sweep. No optimisation claims are made beyond the numbers above.
 
 ```bash
 # CPU (Mac) — the numbers in section 4 labelled "CPU"
-.venv/bin/python benchmarks/bench_kv_cache.py --device cpu --repeat 3 \
+uv run python benchmarks/bench_kv_cache.py --device cpu --repeat 3 \
     --prompt-lens 128,512,1024,2048 --output-lens 32,128
-.venv/bin/python benchmarks/bench_paged_kv.py --device cpu
-.venv/bin/python benchmarks/bench_attention.py --device cpu --repeat 5
-.venv/bin/python benchmarks/bench_scheduler.py --device cpu --concurrency 1,4
-.venv/bin/python benchmarks/bench_serving.py --device cpu --num-requests 4 --prompt-len 128 --output-len 32
+uv run python benchmarks/bench_paged_kv.py --device cpu
+uv run python benchmarks/bench_attention.py --device cpu --repeat 5
+uv run python benchmarks/bench_scheduler.py --device cpu --concurrency 1,4
+uv run python benchmarks/bench_serving.py --device cpu --num-requests 4 --prompt-len 128 --output-len 32
 
 # or via config files
-.venv/bin/python scripts/run_benchmark.py --config configs/benchmarks/kv_cache_cpu.yaml
+uv run python scripts/run_benchmark.py --config configs/benchmarks/kv_cache_cpu.yaml
 ```
 
 Each run writes `results/<date>/<experiment>/{config.yaml,environment.json,raw.csv,summary.csv,notes.md}`.
