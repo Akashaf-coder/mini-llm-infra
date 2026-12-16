@@ -100,8 +100,9 @@ class Attention(nn.Module):
         k = self.k_proj(hidden_states).view(batch, seq, self.num_kv_heads, self.head_dim)
         v = self.v_proj(hidden_states).view(batch, seq, self.num_kv_heads, self.head_dim)
 
-        q = self.rope.apply(q, positions)
-        k = self.rope.apply(k, positions)
+        validate_positions = not getattr(metadata, "skip_validation", False)
+        q = self.rope.apply(q, positions, validate=validate_positions)
+        k = self.rope.apply(k, positions, validate=validate_positions)
 
         q = q.transpose(1, 2)  # [B, H, S, D]
 

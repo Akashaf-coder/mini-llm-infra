@@ -39,6 +39,7 @@ class _DecodeGraph:
             block_tables=torch.zeros((self.batch_size, num_blocks), dtype=torch.long, device=device),
             logit_indices=torch.arange(self.batch_size, dtype=torch.long, device=device),
             needs_token_select=False,
+            skip_validation=True,
         )
         # Prepare once so prepare()'s cached length is non-None during capture;
         # Attention then skips the per-layer slot-bound check in cache.write.

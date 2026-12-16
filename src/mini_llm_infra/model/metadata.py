@@ -52,6 +52,7 @@ class AttentionMetadata:
     block_tables: torch.Tensor | None = None
     logit_indices: torch.Tensor | None = None
     needs_token_select: bool = True
+    skip_validation: bool = False
     _prepared_for: tuple[int, int] | None = field(default=None, init=False, repr=False, compare=False)
     _prepared_uniform: bool = field(default=False, init=False, repr=False, compare=False)
     _boolean_masks: dict[tuple[int, int], torch.Tensor | None] = field(

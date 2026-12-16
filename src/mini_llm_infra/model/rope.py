@@ -48,12 +48,14 @@ class RoPECache:
     def max_position(self) -> int:
         return int(self.cos.shape[0])
 
-    def apply(self, x: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+    def apply(self, x: torch.Tensor, positions: torch.Tensor, *, validate: bool = True) -> torch.Tensor:
         """Rotate ``x`` at ``positions``.
 
         Args:
             x: ``[batch, seq, num_heads, head_dim]`` (any float dtype).
             positions: ``[batch, seq]`` int64, each in ``[0, max_position)``.
+            validate: check the position range with a host sync; set ``False``
+                only inside a CUDA graph capture/replay where sync is forbidden.
 
         Returns:
             Tensor with the same shape/dtype/device as ``x``.
@@ -64,7 +66,7 @@ class RoPECache:
             raise ValueError(f"head_dim mismatch: x has {x.shape[-1]}, rope has {self.head_dim}")
         if positions.shape != x.shape[:2]:
             raise ValueError(f"positions shape {tuple(positions.shape)} must equal {tuple(x.shape[:2])}")
-        if positions.numel() and int(positions.max()) >= self.max_position:
+        if validate and positions.numel() and int(positions.max()) >= self.max_position:
             raise IndexError(f"position {int(positions.max())} exceeds RoPE table size {self.max_position}")
         cos = self.cos.index_select(0, positions.reshape(-1).to(torch.long)).to(x.dtype)
         sin = self.sin.index_select(0, positions.reshape(-1).to(torch.long)).to(x.dtype)
