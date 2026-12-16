@@ -8,5 +8,5 @@ args:
   max-num-seqs: 8
   attention-backend: triton_paged
   cuda-graph: true
-  serving-repeat: 1
+  serving-repeat: 5
   experiment-name: p0_serving_qwen2_triton_paged_graph

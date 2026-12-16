@@ -1,0 +1,9 @@
+benchmark: scheduler
+args:
+  device: cuda
+  config: configs/tiny.yaml
+  modes: continuous
+  workloads: short-in-long-out
+  concurrency: 4
+  quick: true
+  experiment-name: p2_preemption_baseline

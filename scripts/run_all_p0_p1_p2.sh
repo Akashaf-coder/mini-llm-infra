@@ -65,7 +65,9 @@ else
 fi
 
 # P2: chunked prefill and preemption, opt-in scheduler flags.
+run_stage p2_chunked_baseline "$PY" scripts/run_benchmark.py --config configs/benchmarks/p2_chunked_baseline_cuda.yaml
 run_stage p2_chunked_prefill "$PY" scripts/run_benchmark.py --config configs/benchmarks/p2_chunked_prefill_cuda.yaml
+run_stage p2_preemption_baseline "$PY" scripts/run_benchmark.py --config configs/benchmarks/p2_preemption_baseline_cuda.yaml
 run_stage p2_preemption "$PY" scripts/run_benchmark.py --config configs/benchmarks/p2_preemption_cuda.yaml
 
 if [ -d results ]; then

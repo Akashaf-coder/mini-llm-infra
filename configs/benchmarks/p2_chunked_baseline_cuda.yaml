@@ -1,0 +1,9 @@
+benchmark: scheduler
+args:
+  device: cuda
+  config: configs/tiny.yaml
+  modes: continuous
+  workloads: long-in-short-out
+  concurrency: 4
+  quick: true
+  experiment-name: p2_chunked_baseline

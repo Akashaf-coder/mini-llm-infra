@@ -285,6 +285,10 @@ def main(argv: list[str] | None = None) -> int:
                     scheduler_overhead_fraction=scheduler_fraction,
                     padding_waste_tokens=engine.stats.padding_waste_tokens,
                     steps=engine.stats.steps,
+                    preemptions=engine.scheduler.stats.get("preemptions", 0),
+                    starved_steps=engine.scheduler.stats.get("starved_steps", 0),
+                    admission_blocked_budget=engine.scheduler.stats.get("admission_blocked_budget", 0),
+                    admission_blocked_blocks=engine.scheduler.stats.get("admission_blocked_blocks", 0),
                 )
                 print(
                     f"{workload.name:<20}{mode:<12}{concurrency:>5}{wall_ms:>10.1f}"
