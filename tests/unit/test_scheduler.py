@@ -360,3 +360,26 @@ def test_preemption_can_be_disabled() -> None:
     assert out.decode is None
     assert out.stats["preemptions"] == 0
     assert out.num_stalled == 2
+
+
+def test_preemption_rolls_back_an_already_scheduled_victim() -> None:
+    scheduler = _scheduler(
+        num_blocks=3,
+        block_size=4,
+        max_num_batched_tokens=8,
+        max_num_seqs=2,
+        enable_preemption=True,
+    )
+    first = _request("a", 4, max_new_tokens=3)
+    second = _request("b", 4, max_new_tokens=3)
+    scheduler.add_request(first)
+    scheduler.add_request(second)
+    scheduler.schedule()  # two prompt blocks; one block remains free
+
+    out = scheduler.schedule()
+    assert out.decode is not None
+    assert out.decode.request_ids == ["b"]
+    assert first.status.value == "waiting"
+    assert first.block_table is None
+    assert scheduler.stats["preemptions"] == 1
+    assert scheduler.num_waiting == 1

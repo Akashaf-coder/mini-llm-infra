@@ -175,7 +175,7 @@ class ContinuousScheduler(BaseScheduler):
             while (
                 self.enable_preemption
                 and not block_table.can_grow(block_table.num_tokens + 1)
-                and self._preempt_one(request)
+                and self._preempt_one(request, entries)
             ):
                 pass
             if not block_table.can_grow(block_table.num_tokens + 1):
@@ -274,14 +274,21 @@ class ContinuousScheduler(BaseScheduler):
             budget -= chunk_len
         return budget
 
-    def _preempt_one(self, current: Request) -> bool:
-        """Evict one running request (recompute policy) to make room for decode."""
+    def _preempt_one(self, current: Request, entries: list[tuple[Request, torch.Tensor]]) -> bool:
+        """Evict one running request (recompute policy) to make room for decode.
+
+        A victim may already have been scheduled earlier in this same decode pass.
+        In that case its scheduled entry is rolled back before its blocks are
+        released: the scheduler has not returned the plan yet, so no forward ran
+        and no token was committed for that entry.
+        """
         for victim in reversed(list(self.running)):
             if victim is current or victim.is_finished or victim.block_table is None:
                 continue
             victim.block_table.release()
             victim.block_table = None
             self.running.remove(victim)
+            entries[:] = [(request, slots) for request, slots in entries if request is not victim]
             victim.reset_for_preemption()
             self.waiting.append(victim)
             self._preempted_this_step.add(victim.request_id)
