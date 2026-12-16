@@ -229,8 +229,19 @@ def main(argv: list[str] | None = None) -> int:
     dtype = apply_dtype_arg(torch.float32 if device.type != "cuda" else torch.float16, args.dtype)
     adapter = Qwen2Adapter()
 
+    # Match the fused kernels the HF baseline uses; comparing our eager path against
+    # HF's SDPA would confound two variables.  This must be chosen before the model
+    # is constructed: InferenceEngine.from_config does not replace an already-built
+    # model, so passing attention_backend later would be silently ignored.
+    attention_backend = args.attention_backend or ("sdpa" if device.type == "cuda" else "eager")
+
     if args.hf_path:
-        model, adapter, tokenizer = load_checkpoint(args.hf_path, device=str(device), dtype=dtype)
+        model, adapter, tokenizer = load_checkpoint(
+            args.hf_path,
+            device=str(device),
+            dtype=dtype,
+            attention_backend=attention_backend,
+        )
         model_config = model.config
         model_name = Path(args.hf_path).name
         hf_state = None
@@ -238,16 +249,17 @@ def main(argv: list[str] | None = None) -> int:
         model_config, _, _, raw = configs_from_yaml(
             args.config or (Path(__file__).parents[1] / "configs" / "tiny.yaml")
         )
-        model = CausalLMModel(model_config, attention_backend="eager", device=device, dtype=dtype)
+        model = CausalLMModel(model_config, attention_backend=attention_backend, device=device, dtype=dtype)
         tokenizer = None
         model_name = raw.get("name", "tiny")
         hf_state = adapter.to_hf_state_dict(model)
 
+    if model.attention_backend_name != attention_backend:
+        raise RuntimeError(
+            f"benchmark requested attention backend {attention_backend!r} but built "
+            f"{model.attention_backend_name!r}"
+        )
     model.eval()
-
-    # Match the fused kernels the HF baseline uses; comparing our eager path against
-    # HF's SDPA would confound two variables.
-    attention_backend = args.attention_backend or ("sdpa" if device.type == "cuda" else "eager")
     warmup_device(str(device))
 
     workloads = [

@@ -192,7 +192,13 @@ class Qwen2Adapter:
         return state
 
 
-def load_checkpoint(model_path: str, *, device: str = "cpu", dtype: torch.dtype | None = None):
+def load_checkpoint(
+    model_path: str,
+    *,
+    device: str = "cpu",
+    dtype: torch.dtype | None = None,
+    attention_backend: str = "eager",
+):
     """Load a local Qwen2 checkpoint into an engine model.
 
     Returns ``(model, adapter, tokenizer)``.
@@ -208,7 +214,7 @@ def load_checkpoint(model_path: str, *, device: str = "cpu", dtype: torch.dtype 
             f"{adapter.supported_architectures}"
         )
     config = adapter.config_from_hf(hf_config)
-    model = adapter.build_model(config, device=device, dtype=dtype)
+    model = adapter.build_model(config, device=device, dtype=dtype, attention_backend=attention_backend)
 
     import json
     from pathlib import Path
