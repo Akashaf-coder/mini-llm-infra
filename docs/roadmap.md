@@ -3,10 +3,10 @@
 Everything here is *intentionally* unimplemented. The list exists so that future
 work is a decision, not an accident.
 
-## Implemented after v1 (validation pending)
+## Implemented after v1 (GPU validated 2026-12-16)
 
 The following were roadmap items and now have opt-in code paths; GPU validation is
-still pending, so the historical v1 data does not include them:
+now validated on an RTX 4090 D; see docs/experiments/p0-p1-p2-gpu-validation.md:
 
 - chunked prefill (`SchedulerConfig.chunked_prefill`);
 - recompute preemption (`SchedulerConfig.enable_preemption`);
@@ -18,10 +18,10 @@ still pending, so the historical v1 data does not include them:
 
 | Feature | Why it is excluded now | What it needs |
 |---|---|---|
-| ~~Chunked prefill~~ | implemented opt-in; GPU validation pending | `BatchPlan.token_starts` |
-| ~~Batched uncached baseline~~ | implemented (`bench_batch_kv.py`); GPU validation pending | `generate_greedy_batch_no_cache` |
+| ~~Chunked prefill~~ | implemented opt-in; GPU validated | `BatchPlan.token_starts` |
+| ~~Batched uncached baseline~~ | implemented (`bench_batch_kv.py`); GPU validated | `generate_greedy_batch_no_cache` |
 | Prefix cache | sharing complicates block ownership | content hashing, refcounted blocks, COW |
-| ~~Preemption (recompute only)~~ | implemented opt-in; GPU validation pending; no swap | `enable_preemption` |
+| ~~Preemption (recompute only)~~ | implemented opt-in; GPU validated; no swap | `enable_preemption` |
 | Speculative decoding | needs a draft model and rollback | KV rollback, acceptance accounting |
 | Chunked/paged attention kernel | decode direct-block-read kernel implemented as `triton_paged`; prefill still gathers | varlen prefill kernel reading pages directly |
 | FlashAttention-style prefill | current Triton path is decode-only | tiled causal kernel with masks |

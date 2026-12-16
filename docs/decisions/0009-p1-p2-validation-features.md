@@ -1,6 +1,6 @@
 # 0009 — P1/P2 validation features and optional CUDA graph decode
 
-**Status**: accepted (code prepared 2026-12-15; GPU validation pending)
+**Status**: accepted (code prepared 2026-12-15; GPU validated 2026-12-16 — see docs/experiments/p0-p1-p2-gpu-validation.md)
 
 ## Why this change exists
 
@@ -57,11 +57,11 @@ shapes (one capture per decode batch size), and no attempt to capture sampling.
 
 ## Evidence and limits
 
-* CPU: `260 passed, 22 deselected`; lint/mypy clean.  Added tests cover chunked
+* CPU: `261 passed, 22 deselected`; lint/mypy clean.  Added tests cover chunked
   prompt slicing, sampling only completed rows, preemption release/recompute,
   batched no-cache parity and CUDA-graph plumbing fallback.
-* GPU: the new `triton_paged` and CUDA-graph tests are marked `gpu`; the graph
-  path has not run on a CUDA host yet.  Do not claim its speedup before
-  `scripts/run_all_p0_p1_p2.sh` succeeds and the raw rows are inspected.
+* GPU: 22/22 CUDA tests pass on the 4090 D, including `triton_paged` and the CUDA-graph
+  parity test. `scripts/run_all_p0_p1_p2.sh` completed all 11 stages (after the
+  preemption-order fix in `74f00cf`); raw rows and caveats are in the 2026-12-16 report.
 * The single-session runner is `scripts/run_all_p0_p1_p2.sh`; it gates on the GPU
   tests and keeps logs in `.p0p1p2_logs/`.

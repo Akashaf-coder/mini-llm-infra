@@ -30,7 +30,7 @@ CUDA host via one bootstrap script.
 
 ```bash
 uv sync --extra dev                             # Python 3.12 + deps from uv.lock
-uv run pytest -m "not gpu" -q                   # 260 CPU/MPS tests
+uv run pytest -m "not gpu" -q                   # 261 CPU/MPS tests
 uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
 
@@ -154,8 +154,13 @@ paged gather plus unfused launches per layer), against HF's ~2.1 ms fused step. 
 the reverse of the CPU result and it is reported as such
 ([serving-qwen2.md](docs/experiments/serving-qwen2.md)).
 
-**Not measured**: GPU bfloat16, GPU percentiles (single repeat), and a Triton kernel
-tuning sweep. No optimisation claims are made beyond the numbers above.
+**P0/P1/P2 GPU validation (2026-12-16, RTX 4090 D)**: the fused paged decode kernel is
+1.53–2.26x faster per layer than SDPA gather, CUDA graph decode passes parity and gives a
+small (~5–9%) repeat-5 serving improvement over SDPA, but the engine is still 1.30–1.35x
+slower than HF. BF16, repeat-30 percentiles, batch 1/2/4/8 uncached baseline, Triton tuning,
+chunked prefill and recompute preemption were also measured; see
+[`docs/experiments/p0-p1-p2-gpu-validation.md`](docs/experiments/p0-p1-p2-gpu-validation.md)
+and `results/2026-12-16/`. No unrun numbers are claimed.
 
 ## P0/P1/P2 single-session GPU validation
 

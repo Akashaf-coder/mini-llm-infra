@@ -1,0 +1,25 @@
+experiment: triton_tuning
+kernel: decode_online_softmax
+batch: 1
+heads: 14
+kv_heads: 2
+head_dim: 64
+dtype: float16
+seq_lens:
+- 128
+- 1024
+- 4096
+block_ns:
+- 32
+- 64
+- 128
+- 256
+warps:
+- 1
+- 2
+- 4
+- 8
+stages:
+- 2
+warmup: 20
+repeat: 50
