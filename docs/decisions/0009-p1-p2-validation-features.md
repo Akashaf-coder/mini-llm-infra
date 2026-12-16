@@ -1,6 +1,6 @@
 # 0009 — P1/P2 validation features and optional CUDA graph decode
 
-**Status**: accepted (code prepared 2026-12-15; GPU validated 2026-12-16 — see docs/experiments/p0-p1-p2-gpu-validation.md)
+**Status**: accepted (code prepared 2026-12-15; GPU validation 2026-12-16 — serving rows later invalidated by decision 0010; see the errata)
 
 ## Why this change exists
 
@@ -57,7 +57,7 @@ shapes (one capture per decode batch size), and no attempt to capture sampling.
 
 ## Evidence and limits
 
-* CPU: `261 passed, 22 deselected`; lint/mypy clean.  Added tests cover chunked
+* CPU: `262 passed, 22 deselected`; lint/mypy clean.  Added tests cover chunked
   prompt slicing, sampling only completed rows, preemption release/recompute,
   batched no-cache parity and CUDA-graph plumbing fallback.
 * GPU: 22/22 CUDA tests pass on the 4090 D, including `triton_paged` and the CUDA-graph

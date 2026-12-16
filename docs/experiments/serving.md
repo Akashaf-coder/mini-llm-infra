@@ -32,7 +32,15 @@ KV cache compare with a Hugging Face static batch using HF's own KV cache?
 | mixed | mini-llm-infra | 85.0 | 1 506 | **17.8 ms** |
 | mixed | hf-transformers | 83.3 | **1 537** | 34.6 ms |
 
-## GPU results (RTX 4090, fp16, fair token budget)
+## GPU results
+
+> **Errata 2026-12-17:** the GPU serving rows in this file were labelled SDPA but actually
+> ran eager attention: `bench_serving` built the model before setting the backend, and
+> `InferenceEngine.from_config` does not rebuild a passed model. HF was built with eager
+> attention too. The numbers are retained as eager-vs-eager measurements, not SDPA/fused
+> comparisons; rerun with `--attention-backend sdpa` after commit `d996b3d`. See
+> [errata](errata-2026-12-17-serving-backend.md).
+ (RTX 4090, fp16, fair token budget)
 
 **Data**: `results/2026-11-19/serving/` — 8 requests, 512-token prompts, 128 output
 tokens, `max_num_seqs = 8`, token budget 4096 (the whole batch can prefill in one step,

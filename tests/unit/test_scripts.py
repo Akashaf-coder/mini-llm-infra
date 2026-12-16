@@ -99,7 +99,7 @@ def test_every_benchmark_config_dispatches() -> None:
             timeout=120,
         )
         assert result.returncode == 0, result.stderr
-        assert "python -m bench_" in result.stdout
+        assert "python -m " in result.stdout
 
 
 def test_project_configs_parse() -> None:

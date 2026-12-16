@@ -32,37 +32,21 @@ This is the clear P0 win: at the kernel layer the fused block-table read removes
 gather, and the advantage shrinks as sequence length grows (the kernel becomes bandwidth
 bound).
 
-### End-to-end Qwen2 serving, 5-repeat medians (`serving-repeat 5`)
+### End-to-end Qwen2 serving — INVALIDATED, rerun required
 
-Batch 8, output 64; fixed = prompt 256, mixed = mix of short/long prompts (mean prompt
-length ~192). Each row uses its own HF run from the same process. Times are wall ms per
-batch; TTFT/TPOT in ms; throughput in output tokens/s.
+The 2026-12-16 serving rows labelled `sdpa`, `triton_paged` and `triton_paged_graph` were
+produced with an **eager** attention backend. `bench_serving.py` built the engine model with
+eager attention and passed `attention_backend` to `InferenceEngine.from_config` only
+afterwards; `from_config` does not replace an already-built model. `--cuda-graph` was
+silently inactive for the same reason (`ModelRunner._graph_available` requires
+`triton_paged`).
 
-| Workload | backend | ours ms | HF ms | ours tok/s | ours TTFT p50 / p95 | ours TPOT p50 / p95 |
-|---|---|---:|---:|---:|---:|---:|
-| fixed | sdpa | 1924.2 | 1473.4 | 266.1 | 40.5 / 46.3 | 29.9 / 36.5 |
-| fixed | triton_paged | 2009.1 | 1500.9 | 254.8 | 40.6 / 48.3 | 31.2 / 37.8 |
-| fixed | triton_paged + CUDA graph | 1756.7 | 1348.1 | 291.4 | 38.0 / 51.8 | 27.3 / 42.1 |
-| mixed | sdpa | 1921.0 | 1422.6 | 266.5 | 57.7 / 59.1 | 29.6 / 31.1 |
-| mixed | triton_paged | 2001.4 | 1481.4 | 255.8 | 57.6 / 59.5 | 30.9 / 31.1 |
-| mixed | triton_paged + CUDA graph | 1826.3 | 1358.0 | 280.3 | 57.8 / 57.9 | 28.1 / 28.6 |
-
-Observations:
-
-- CUDA graph was **4.9–8.7% faster than SDPA** on the same code (`1756.7` vs `1924.2` fixed,
-  `1826.3` vs `1921.0` mixed).
-- `triton_paged` without a graph was ~4% slower than SDPA end-to-end despite the faster
-  kernel; the remaining Python/launch overhead dominates at this model size.
-- The engine remains **1.30–1.35x slower than HF** in these runs. This is not a headline
-  win; the per-layer kernel result and the serving result measure different things.
-- HF/backend run-to-run medians varied by ~10% across separate backend processes; these are
-  separate runs, not an interleaved A/B. Treat the 5–9% graph difference as suggestive and
-  repeat with interleaving before citing a precise serving gain.
-- No same-host pre-P0 code baseline was run; the old 2026-11-19 data is a different GPU
-  (RTX 4090 vs 4090 D), so do **not** attribute the difference to sync removal alone.
-
-The sync/mask changes are covered by parity + unit tests, but the serving data do not show
-that they were the remaining bottleneck. A profiler pass on this path is the next step.
+Fixed in `d996b3d`: the backend is chosen before the model is built, `load_checkpoint`
+passes it through, and an assertion fails if the built backend does not match. The fix is
+covered by a CPU smoke run; the affected serving rows above are **not evidence for SDPA or
+CUDA-graph performance** and must be rerun on the GPU before quoting any number. This also
+invalidates the 2026-11-19 GPU serving rows labelled SDPA; see
+`docs/experiments/errata-2026-12-17-serving-backend.md`.
 
 ## P1 — measurement gaps
 
@@ -97,21 +81,17 @@ On the tiny model, the cached engine is **slower at every batch size**; GPU work
 parallel enough that full-prefix recomputation beats the per-step Python/scheduler overhead.
 This fills the missing baseline; it does not establish that caching is always faster.
 
-### Serving repeat-30 distribution (tiny model, batch 4, prompt 128, output 32)
+### Serving repeat-30 and BF16 serving — INVALIDATED, rerun required
 
-30 repeats, same config (`p1_serving_repeat30-1/`, raw has all 30 rows + summary rows).
+Both `p1_serving_repeat30-1/` and `p1_serving_qwen2_bf16-1/` used `bench_serving.py` before
+the backend-selection fix, so their rows labelled `sdpa` actually ran eager attention.
+The repeat-30 pipeline itself produced 30 rows plus summaries, but the numbers cannot be
+used as an SDPA distribution and the BF16 comparison is not an SDPA comparison. Rerun both
+after `d996b3d`; the CPU/MPS repeat logic and the profiler are tested, but GPU numbers are
+pending.
 
-| workload | TTFT p50/p95/p99 ms | TPOT p50/p95/p99 ms | latency p50/p95/p99 ms | tok/s p50 |
-|---|---:|---:|---:|---:|
-| fixed | 8.61 / 9.82 / 10.08 | 7.34 / 7.90 / 8.27 | 236.6 / 254.9 / 266.0 | 540.9 |
-| mixed | 9.16 / 9.96 / 10.16 | 7.73 / 8.51 / 8.64 | 249.1 / 273.4 / 277.5 | 513.8 |
-
-### Qwen2 BF16 serving (batch 4, output 32, single repeat)
-
-`p1_serving_qwen2_bf16-1/`: fixed ours 1477.4 ms (86.6 tok/s) vs HF 1091.0 ms (117.3);
-mixed ours 1115.6 ms (114.7 tok/s) vs HF 751.3 ms (170.4). The engine is slower than HF in
-both BF16 workloads. This run records **performance only**; BF16 logit parity was not added
-as a separate test.
+Valid P1 results in the meantime: the Triton launch sweep and the batch 1/2/4/8 uncached
+baseline (their model construction passes the backend directly and is unaffected).
 
 ## P2 — chunked prefill and recompute preemption
 
@@ -139,11 +119,22 @@ the victim's prompt and output tokens are regenerated from scratch (recompute, n
 ## What is established / not established
 
 Established on this hardware: the fused paged decode kernel is 1.53–2.26x faster per-layer
-than the SDPA gather path; CUDA graph decode passes the parity test and gives a small
-end-to-end improvement in this repeat-5 run; the P1 measurement gaps are filled; chunked
-prefill and preemption run correctly under pressure.
+than the SDPA gather path; CUDA graph decode passes the parity test (GPU test, not serving
+benchmark); the Triton sweep and batch uncached baseline are valid; chunked prefill and
+preemption run correctly under pressure.
 
-Not established: a P0 serving win over HF (still 1.30–1.35x slower); a reliable per-change
-attribution of sync removal (no same-host pre-P0 baseline); BF16 numerical parity;
-interleaved A/B serving comparison (run-to-run variance ~10%). The next action is profiling
-the decode path on this same instance/commit rather than adding more features.
+**Not established:** any valid end-to-end effect of SDPA, `triton_paged` or CUDA graph on
+serving — all 2026-12-16 serving rows were eager due to the backend-selection bug fixed in
+`d996b3d`; a P0 serving win over HF; per-change attribution of sync removal (no same-host
+pre-P0 baseline); BF16 numerical parity. The next action is to rerun the corrected serving
+measurements, then use `benchmarks/profile_serving.py` to locate the real bottleneck.
+
+
+## Next diagnostic
+
+`benchmarks/profile_serving.py` (CPU smoke-tested, not yet run on the GPU) captures:
+engine accounting over a full workload; `torch.profiler` decode-step top CPU/CUDA ops,
+Python functions and a Chrome trace; and per-module CUDA-event totals for each layer,
+attention/MLP and projections. It builds the model with the requested backend and
+asserts the backend name. Run it after the corrected serving rerun; use the resulting
+component table to choose the next optimisation rather than guessing.

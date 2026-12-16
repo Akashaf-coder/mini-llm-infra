@@ -44,7 +44,15 @@ Derived, same GPU→CPU run:
 | fixed | 1.04× faster | **1.64× lower** |
 | mixed | **1.44× faster** | **2.61× lower** |
 
-## GPU results (RTX 4090, fp16)
+## GPU results
+
+> **Errata 2026-12-17:** the GPU serving rows in this file were labelled SDPA but actually
+> ran eager attention: `bench_serving` built the model before setting the backend, and
+> `InferenceEngine.from_config` does not rebuild a passed model. HF was built with eager
+> attention too. The numbers are retained as eager-vs-eager measurements, not SDPA/fused
+> comparisons; rerun with `--attention-backend sdpa` after commit `d996b3d`. See
+> [errata](errata-2026-12-17-serving-backend.md).
+ (RTX 4090, fp16)
 
 **Data**: `results/2026-11-19/serving_qwen2_cuda/` — 8 requests × 256-token prompts,
 64 output tokens, `max_num_seqs = 8`, token budget 3584 (whole batch prefills in one
