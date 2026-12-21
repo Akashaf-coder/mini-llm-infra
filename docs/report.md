@@ -288,3 +288,8 @@ After fixing the serving attention-backend bug, the corrected rerun (commit `164
 ### P0.5b follow-up (2026-12-21)
 
 SDPA prefill fallback + cached fused q/k/v and gate/up GEMMs take graph serving from 285.2/327.0 ms to 264.2/294.3 ms fixed/mixed (5-repeat medians, clean commit 2500324), and graph GPU work from 4.219 to 3.919 ms/decode step. HF in the same runs is 840.5/847.5 ms. A reference cycle in CUDA graph state was removed so repeated captures are stable.
+
+
+### P0.5c follow-up (2026-12-21)
+
+Shared RoPE tables across layers (one gather per forward, one position check) and the SDPA prefill/fused-GEMM changes bring clean graph serving to 238.4 ms fixed / 266.8 ms mixed (5-repeat medians, commit c31d0bd), 3.65x/3.36x faster than HF. CUDA-event graph GPU work is 3.619 ms/decode step; remaining time is graph-internal kernels.

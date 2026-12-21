@@ -164,6 +164,29 @@ steps, CUDA events around replay) measures **3.919 ms/step** GPU work, down from
 step is more kernel/GEMM fusion (e.g. RMSNorm/residual or QKV+RoPE), not host glue.
 All numbers are label/config consistent after the backend assertion fix.
 
+## P0.5c follow-up — shared RoPE cos/sin tables
+
+**Commit `c31d0bd`** (clean, `git_dirty=false`): `CausalLMModel.forward` builds
+`RoPECache.tables(positions, dtype)` once and every `Attention` layer consumes the
+same `[B,S,1,D]` cos/sin tensors. This removes 48 `index_select`+dtype casts per
+decode step and replaces the per-layer `int(positions.max())` host check with one per
+forward. `RoPECache.apply` remains for direct API compatibility. CPU 262 + HF Qwen2
+parity pass; GPU tests 23 pass.
+
+Clean 5-repeat Qwen2 serving (batch 8, output 64, same workload):
+
+| path | fixed ms | mixed ms | ours tok/s fixed/mixed | ours TTFT fixed/mixed |
+|---|---:|---:|---:|---:|
+| graph before RoPE sharing (`2500324`) | 264.2 | 294.3 | 1938 / 1740 | 28.5 / 40.2 |
+| graph with shared RoPE (`c31d0bd`) | **238.4** | **266.8** | **2147 / 1919** | **23.4 / 33.3** |
+| HF in the new run | 869.9 | 896.3 | 589 / 571 | 15.6 / 17.5 |
+
+The shared-table change is ~9.4–9.8% lower graph latency and **3.65x / 3.36x faster than
+HF** in this run. CUDA-event graph timing improves from 3.919 to **3.619 ms/decode step**;
+sampling wall 2.848 ms (residual -0.771 ms from overlap). Non-graph paths also benefit:
+SDPA fixed 1054.3 -> 851.7 ms / mixed 1146.0 -> 961.2 ms (now within ~5% of HF), though
+HF timings vary run-to-run. This is the current best clean graph result.
+
 ## P1 — corrected measurements
 
 ### Triton launch-config sweep (`triton_tuning-1/`)
