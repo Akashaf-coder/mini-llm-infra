@@ -254,3 +254,16 @@ def test_triton_rope_matches_torch_tables() -> None:
     _assert_close_with_report(
         actual_view, expected_view, rtol=FP16_RTOL, atol=FP16_ATOL, label="triton RoPE non-contiguous view"
     )
+
+
+def test_fused_swiglu_matches_torch() -> None:
+    from mini_llm_infra.kernels.triton_swiglu import fused_silu_mul
+
+    torch.manual_seed(7)
+    intermediate = 4864
+    projected = torch.randn(2, 4, 2 * intermediate, device="cuda", dtype=torch.float16)
+    actual = fused_silu_mul(projected, intermediate)
+    assert actual is not None
+    gate, up = projected.chunk(2, dim=-1)
+    expected = torch.nn.functional.silu(gate) * up
+    _assert_close_with_report(actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="fused SwiGLU vs torch")

@@ -127,7 +127,14 @@ class MLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         weight, bias = self._fused_gate_up(x)
-        gate, up = F.linear(x, weight, bias).chunk(2, dim=-1)
+        projected = F.linear(x, weight, bias)
+        if self.hidden_act == "silu" and x.is_cuda:
+            from mini_llm_infra.kernels.triton_swiglu import fused_silu_mul  # noqa: PLC0415
+
+            fused = fused_silu_mul(projected, self.intermediate_size)
+            if fused is not None:
+                return self.down_proj(fused)
+        gate, up = projected.chunk(2, dim=-1)
         return self.down_proj(_ACTIVATIONS[self.hidden_act](gate) * up)
 
 
