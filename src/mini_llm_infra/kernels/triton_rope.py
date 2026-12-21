@@ -76,7 +76,9 @@ def apply_rope_triton(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> 
     """
     if not HAS_TRITON or not x.is_cuda or x.dim() != 4:
         return None
-    if not (x.is_contiguous() and cos.is_contiguous() and sin.is_contiguous()):
+    # q/k are views split from the fused qkv tensor and are not contiguous;
+    # the kernel uses explicit strides. Only cos/sin need contiguous last dim.
+    if not (cos.is_contiguous() and sin.is_contiguous()):
         return None
     if cos.shape != (*x.shape[:2], 1, x.shape[3]) or sin.shape != cos.shape:
         return None

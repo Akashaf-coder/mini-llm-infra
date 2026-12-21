@@ -244,3 +244,13 @@ def test_triton_rope_matches_torch_tables() -> None:
     _assert_close_with_report(
         actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="triton RoPE vs torch tables"
     )
+    # The real caller gets q/k as non-contiguous views split from fused qkv.
+    packed = torch.randn(2, 4, 8 * 64 * 3, device="cuda", dtype=torch.float16)
+    q_view = packed[:, :, : 8 * 64].view(2, 4, 8, 64)
+    assert not q_view.is_contiguous()
+    actual_view = apply_rope_triton(q_view, cos, sin)
+    assert actual_view is not None
+    expected_view = q_view * cos + torch.cat((-q_view[..., half:], q_view[..., :half]), dim=-1) * sin
+    _assert_close_with_report(
+        actual_view, expected_view, rtol=FP16_RTOL, atol=FP16_ATOL, label="triton RoPE non-contiguous view"
+    )
