@@ -190,3 +190,26 @@ def test_cuda_graph_decode_matches_ungraphed_engine() -> None:
     )
     actual = {out.request_id: out.output_token_ids for out in graphed.generate(requests)}
     assert actual == expected
+
+
+def test_triton_paged_prefill_fallback_matches_eager() -> None:
+    try:
+        backend = build_attention_backend("triton_paged")
+    except RuntimeError as exc:
+        pytest.skip(f"triton unavailable: {exc}")
+    config = _config(heads=4, kv_heads=2, head_dim=64)
+    generator = torch.Generator(device="cuda").manual_seed(3)
+    q = torch.randn(2, 4, 8, 64, generator=generator, device="cuda", dtype=torch.float16)
+    k = torch.randn(2, 2, 8, 64, generator=generator, device="cuda", dtype=torch.float16)
+    v = torch.randn(2, 2, 8, 64, generator=generator, device="cuda", dtype=torch.float16)
+    metadata = AttentionMetadata(
+        phase="prefill",
+        q_lens=torch.full((2,), 8, dtype=torch.long, device="cuda"),
+        kv_lens=torch.full((2,), 8, dtype=torch.long, device="cuda"),
+        slot_mapping=torch.zeros(16, dtype=torch.long, device="cuda"),
+        token_indices=torch.arange(16, dtype=torch.long, device="cuda"),
+        block_tables=None,
+    )
+    actual = backend.forward(q, k, v, metadata=metadata, scale=config.attention_scale)
+    expected = EagerAttentionBackend().forward(q, k, v, metadata=metadata, scale=config.attention_scale)
+    assert torch.allclose(actual.float(), expected.float(), rtol=1e-2, atol=2e-2)

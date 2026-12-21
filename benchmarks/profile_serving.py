@@ -277,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--decode-steps", type=int, default=4)
     parser.add_argument("--top", type=int, default=20)
     parser.add_argument("--no-layer-events", action="store_true")
+    parser.add_argument("--no-graph-timing", action="store_true")
     parser.add_argument("--no-trace", action="store_true")
     parser.add_argument("--profile-no-write", action="store_true")
     args = parser.parse_args(argv)
@@ -472,6 +473,68 @@ def main(argv: list[str] | None = None) -> int:
                 )
         elif args.cuda_graph:
             print("  component events skipped: CUDA graph replay does not run Python hooks")
+
+        # 4) graph timing split: CUDA event around replay vs sampler wall (wait)
+        if args.cuda_graph and device.type == "cuda" and not args.no_graph_timing:
+            engine.reset()
+            _enqueue(engine, workload)
+            engine.step()  # prefill outside the graph timing pass
+            graph_events: list[tuple[torch.cuda.Event, torch.cuda.Event]] = []
+            sampling_wall: list[float] = []
+            original_decode = engine.runner.decode
+            original_sample = engine.sampler.sample
+
+            def timed_decode(batch):
+                start = torch.cuda.Event(enable_timing=True)
+                end = torch.cuda.Event(enable_timing=True)
+                start.record()
+                result = original_decode(batch)
+                end.record()
+                graph_events.append((start, end))
+                return result
+
+            def timed_sample(*args, **kwargs):
+                started = time.perf_counter()
+                result = original_sample(*args, **kwargs)
+                sampling_wall.append((time.perf_counter() - started) * 1e3)
+                return result
+
+            engine.runner.decode = timed_decode
+            engine.sampler.sample = timed_sample
+            for _ in range(max(1, args.decode_steps)):
+                engine.step()
+            synchronize(device)
+            engine.runner.decode = original_decode
+            engine.sampler.sample = original_sample
+            graph_ms = [start.elapsed_time(end) for start, end in graph_events]
+            timing_rows = [
+                {
+                    "step": index,
+                    "graph_gpu_ms": graph_ms[index],
+                    "sampling_wall_ms": sampling_wall[index],
+                    "sampling_excess_ms": sampling_wall[index] - graph_ms[index],
+                }
+                for index in range(min(len(graph_ms), len(sampling_wall)))
+            ]
+            if directory is not None:
+                _write_csv(directory / "graph_timing.csv", timing_rows)
+            if timing_rows:
+                suite.record(
+                    phase="graph_timing",
+                    backend=args.attention_backend,
+                    label=f"{workload.name}-ours-graph-timing",
+                    batch_size=len(workload.requests),
+                    latency_ms=sum(graph_ms) / len(graph_ms),
+                    decode_steps=len(graph_ms),
+                    graph_gpu_ms=sum(graph_ms) / len(graph_ms),
+                    sampling_wall_ms=sum(sampling_wall) / len(sampling_wall),
+                    sampling_excess_ms=(sum(sampling_wall) - sum(graph_ms)) / len(sampling_wall),
+                )
+                print(
+                    f"  graph timing: graph_gpu={sum(graph_ms) / len(graph_ms):.3f} ms/step "
+                    f"sampling_wall={sum(sampling_wall) / len(sampling_wall):.3f} ms "
+                    f"sampling_excess={((sum(sampling_wall) - sum(graph_ms)) / len(sampling_wall)):.3f} ms"
+                )
 
     if "hf" in impls:
         hf_model = build_hf_model(

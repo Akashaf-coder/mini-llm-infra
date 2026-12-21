@@ -13,8 +13,8 @@ Only one query row per request exists in decode, so one program per
 handled by indexing the KV head belonging to the query head (no ``repeat_kv``
 copy).
 
-Prefill still uses the dense path (falling back to eager via
-``TritonAttentionBackend``); this kernel is decode-only, like the dense one.
+Prefill still uses the dense path and falls back to PyTorch SDPA (a fused
+Flash/mem-efficient kernel on CUDA); this kernel is decode-only, like the dense one.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any
 
 import torch
 
-from mini_llm_infra.kernels.eager_attention import EagerAttentionBackend
+from mini_llm_infra.kernels.sdpa_attention import SDPAAttentionBackend
 from mini_llm_infra.kernels.triton_attention import HAS_TRITON, TRITON_IMPORT_ERROR, TritonAttentionBackend
 from mini_llm_infra.model.metadata import AttentionMetadata
 
@@ -132,8 +132,8 @@ class TritonPagedAttentionBackend:
 
     Usage: select ``triton_paged`` as the attention backend with a paged cache.
     During decode, :class:`~mini_llm_infra.model.attention.Attention` calls
-    :meth:`forward_paged`; prefill (or a non-paged cache) falls back to the dense
-    Triton backend, which itself falls back to eager for ``q_len > 1``.
+    :meth:`forward_paged`; prefill uses SDPA (the dense Triton backend only for
+    a contiguous decode fallback).
     """
 
     name = "triton_paged"
@@ -153,7 +153,7 @@ class TritonPagedAttentionBackend:
         self.block_n = block_n
         self.prefill_fallbacks = 0
         self._dense = TritonAttentionBackend(block_n=block_n, num_warps=num_warps, num_stages=num_stages)
-        self._eager = EagerAttentionBackend()
+        self._prefill = SDPAAttentionBackend()
 
     @staticmethod
     def available() -> bool:
@@ -177,7 +177,7 @@ class TritonPagedAttentionBackend:
             raise RuntimeError(f"triton_paged backend requires a CUDA device, got {q.device.type!r}")
         if q.shape[2] != 1:
             self.prefill_fallbacks += 1
-            return self._eager.forward(q, k, v, metadata=metadata, scale=scale)
+            return self._prefill.forward(q, k, v, metadata=metadata, scale=scale)
         return self._dense.forward(q, k, v, metadata=metadata, scale=scale)
 
     def forward_paged(
