@@ -19,11 +19,17 @@ from mini_llm_infra.utils.device import synchronize
 class _DecodeGraph:
     """Static buffers + captured CUDA graph for one decode batch size."""
 
-    def __init__(self, runner: ModelRunner, batch: ModelInput) -> None:
-        self.runner = runner
+    def __init__(
+        self, model: CausalLMModel, cache: KVCache, logits_dtype: torch.dtype, batch: ModelInput
+    ) -> None:
+        # Keep direct references rather than the ModelRunner: the runner owns
+        # the graph states, and a back-reference would keep old graphs (and
+        # their CUDA pools) alive across benchmark repeats until GC.
+        self.model = model
+        self.cache = cache
+        self.logits_dtype = logits_dtype
         self.batch_size = batch.batch_size
         device = batch.input_ids.device
-        cache = runner.cache
         assert cache is not None
         if batch.metadata.block_tables is None:
             raise ValueError("cuda graph decode requires metadata.block_tables")
@@ -66,17 +72,17 @@ class _DecodeGraph:
         block_tables[:, :width].copy_(incoming.block_tables)
 
     def _run_forward(self) -> torch.Tensor:
-        logits = self.runner.model.forward(
+        logits = self.model.forward(
             self.input_ids,
             self.positions,
-            cache=self.runner.cache,
+            cache=self.cache,
             metadata=self.metadata,
             logit_indices=self.metadata.logit_indices,
             validate_inputs=False,
             prepare_metadata=False,
         )
-        if logits.dtype != self.runner.logits_dtype:
-            logits = logits.to(self.runner.logits_dtype)
+        if logits.dtype != self.logits_dtype:
+            logits = logits.to(self.logits_dtype)
         return logits
 
     def capture(self, batch: ModelInput) -> None:
@@ -171,7 +177,9 @@ class ModelRunner:
         if self._graph_available(batch):
             state = self._decode_graphs.get(batch.batch_size)
             if state is None:
-                state = _DecodeGraph(self, batch)
+                if self.cache is None:
+                    raise RuntimeError("CUDA graph decode requires a cache")
+                state = _DecodeGraph(self.model, self.cache, self.logits_dtype, batch)
                 self._decode_graphs[batch.batch_size] = state
             return state.replay(batch)
         return self.execute(batch)
