@@ -48,6 +48,30 @@ class RoPECache:
     def max_position(self) -> int:
         return int(self.cos.shape[0])
 
+    def tables(
+        self, positions: torch.Tensor, dtype: torch.dtype, *, validate: bool = True
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Gather and reshape cos/sin once for all layers of a forward pass.
+
+        The result has shape ``[B, S, 1, head_dim]`` and is broadcast over heads.
+        Sharing these tables removes 2 * num_layers gathers and dtype casts from
+        every decode step, and performs the position-range check once instead of
+        per layer (important for non-graph CUDA paths where that check syncs).
+        """
+        if validate and positions.numel() and int(positions.max()) >= self.max_position:
+            raise IndexError(f"position {int(positions.max())} exceeds RoPE table size {self.max_position}")
+        cos = self.cos.index_select(0, positions.reshape(-1).to(torch.long)).to(dtype)
+        sin = self.sin.index_select(0, positions.reshape(-1).to(torch.long)).to(dtype)
+        shape = (*positions.shape, self.head_dim)
+        return cos.reshape(*shape).unsqueeze(2), sin.reshape(*shape).unsqueeze(2)
+
+    def apply_tables(self, x: torch.Tensor, tables: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        """Apply precomputed :meth:`tables` without another gather or host check."""
+        cos, sin = tables
+        half = self.head_dim // 2
+        rotated = torch.cat((-x[..., half:], x[..., :half]), dim=-1)
+        return x * cos + rotated * sin
+
     def apply(self, x: torch.Tensor, positions: torch.Tensor, *, validate: bool = True) -> torch.Tensor:
         """Rotate ``x`` at ``positions``.
 

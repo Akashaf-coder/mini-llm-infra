@@ -185,9 +185,14 @@ class CausalLMModel(nn.Module):
 
         input_ids = input_ids.to(self.device)
         positions = positions.to(self.device)
+        rope_tables = self.rope.tables(
+            positions,
+            self.dtype,
+            validate=validate_inputs and not getattr(metadata, "skip_validation", False),
+        )
         hidden = self.embed_tokens(input_ids).to(self.dtype)
         for layer in self._decoder_layers():
-            hidden = layer(hidden, positions, cache, metadata)
+            hidden = layer(hidden, positions, cache, metadata, rope_tables=rope_tables)
         hidden = self.norm(hidden)
 
         if logit_indices is not None:

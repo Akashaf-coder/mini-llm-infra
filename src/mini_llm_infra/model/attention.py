@@ -113,6 +113,7 @@ class Attention(nn.Module):
         positions: torch.Tensor,
         cache: KVCache | None = None,
         metadata: AttentionMetadata | None = None,
+        rope_tables: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         batch, seq, _ = hidden_states.shape
         if metadata is None:
@@ -130,9 +131,13 @@ class Attention(nn.Module):
         k = k.view(batch, seq, self.num_kv_heads, self.head_dim)
         v = v.view(batch, seq, self.num_kv_heads, self.head_dim)
 
-        validate_positions = not getattr(metadata, "skip_validation", False)
-        q = self.rope.apply(q, positions, validate=validate_positions)
-        k = self.rope.apply(k, positions, validate=validate_positions)
+        if rope_tables is not None:
+            q = self.rope.apply_tables(q, rope_tables)
+            k = self.rope.apply_tables(k, rope_tables)
+        else:
+            validate_positions = not getattr(metadata, "skip_validation", False)
+            q = self.rope.apply(q, positions, validate=validate_positions)
+            k = self.rope.apply(k, positions, validate=validate_positions)
 
         q = q.transpose(1, 2)  # [B, H, S, D]
 
@@ -244,8 +249,9 @@ class DecoderLayer(nn.Module):
         positions: torch.Tensor,
         cache: KVCache | None,
         metadata: AttentionMetadata,
+        rope_tables: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         hidden_states = hidden_states + self.self_attn(
-            self.input_layernorm(hidden_states), positions, cache, metadata
+            self.input_layernorm(hidden_states), positions, cache, metadata, rope_tables=rope_tables
         )
         return hidden_states + self.mlp(self.post_attention_layernorm(hidden_states))
