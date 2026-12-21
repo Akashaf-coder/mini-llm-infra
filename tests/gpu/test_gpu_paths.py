@@ -225,3 +225,22 @@ def test_fused_rms_norm_matches_explicit_formula() -> None:
     _assert_close_with_report(
         actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="fused RMSNorm vs explicit fp16"
     )
+
+
+def test_triton_rope_matches_torch_tables() -> None:
+    from mini_llm_infra.kernels.triton_rope import apply_rope_triton
+    from mini_llm_infra.model.rope import build_rope_cache
+
+    torch.manual_seed(6)
+    x = torch.randn(2, 4, 8, 64, device="cuda", dtype=torch.float16)
+    positions = torch.arange(4, device="cuda").unsqueeze(0).expand(2, 4)
+    rope = build_rope_cache(64, 128, 10000.0, device="cuda")
+    tables = rope.tables(positions, torch.float16, validate=False)
+    cos, sin = tables
+    half = 32
+    expected = x * cos + torch.cat((-x[..., half:], x[..., :half]), dim=-1) * sin
+    actual = apply_rope_triton(x, cos, sin)
+    assert actual is not None
+    _assert_close_with_report(
+        actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="triton RoPE vs torch tables"
+    )

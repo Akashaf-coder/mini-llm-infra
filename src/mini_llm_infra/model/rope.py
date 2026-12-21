@@ -68,6 +68,12 @@ class RoPECache:
     def apply_tables(self, x: torch.Tensor, tables: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
         """Apply precomputed :meth:`tables` without another gather or host check."""
         cos, sin = tables
+        if x.is_cuda:
+            from mini_llm_infra.kernels.triton_rope import apply_rope_triton  # noqa: PLC0415
+
+            fused = apply_rope_triton(x, cos, sin)
+            if fused is not None:
+                return fused
         half = self.head_dim // 2
         rotated = torch.cat((-x[..., half:], x[..., :half]), dim=-1)
         return x * cos + rotated * sin
