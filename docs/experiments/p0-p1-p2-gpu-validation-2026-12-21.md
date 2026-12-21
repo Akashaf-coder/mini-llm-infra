@@ -210,6 +210,32 @@ CUDA-event graph GPU work drops from 3.619 to **2.895 ms/decode step**; sampling
 work (~2.9 ms/step); next candidates are RMSNorm+residual or QKV+RoPE fused kernels,
 while keeping the fp16/4-ulp parity tests green.
 
+## P0.5e follow-up — fused Triton RoPE application
+
+**Commit `cf4b50b`** (clean, `git_dirty=false`): `RoPECache.apply_tables` dispatches to
+a Triton RoPE kernel on CUDA (`kernels/triton_rope.py`), replacing the torch
+`cat(-x[half:], x[:half])`/multiply/add chain per q and k per layer with one launch.
+The kernel accepts non-contiguous q/k views split from the fused QKV GEMM (the first
+version's contiguity guard fell back to torch silently; fixed in `cf4b50b` and now
+covered by a non-contiguous GPU parity test). `RoPE.apply`/torch path stays for CPU.
+GPU tests: **25 passed**.
+
+Clean Qwen2 5-repeat serving (batch 8, output 64):
+
+| path | fixed ms | mixed ms | ours tok/s fixed/mixed | TTFT fixed/mixed |
+|---|---:|---:|---:|---:|
+| graph before Triton RoPE (`b6c1168`) | 208.8 | 238.1 | 2452 / 2151 | 21.3 / 31.4 |
+| graph with Triton RoPE (`cf4b50b`) | 211.1 | **219.4** | 2426 / 2334 | 21.8 / 31.0 |
+| HF in the new run | 1147.0* | 860.4 | 446 / 595 | 21.6 / 15.2 |
+
+\* the fixed HF run is an outlier versus 820–870 ms in adjacent runs; do not
+compare that ratio directly. The graph GPU timing is the stable signal: CUDA-event
+graph work drops **2.895 → 2.764 ms/decode step** (4.5% lower); fixed latency is flat
+within noise, mixed improves ~7.9%. Sampling wall 2.140 ms, residual -0.625 ms
+(overlap). Remaining decode cost is graph-internal GPU work; next candidates are
+RMSNorm+residual fusion or other elementwise kernel fusion; Triton RoPE itself is
+small because the attention kernel still dominates.
+
 ## P1 — corrected measurements
 
 ### Triton launch-config sweep (`triton_tuning-1/`)

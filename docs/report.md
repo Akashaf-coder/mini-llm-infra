@@ -298,3 +298,8 @@ Shared RoPE tables across layers (one gather per forward, one position check) an
 ### P0.5d follow-up (2026-12-21)
 
 Fused CUDA RMSNorm (F.rms_norm; CPU keeps explicit reference) cuts graph serving to 208.8 ms fixed / 238.1 ms mixed (5-repeat clean medians, commit b6c1168), 3.94x/3.55x faster than HF. GPU work is 2.895 ms/decode step; GPU tests 24 passed (new RMSNorm fp16 parity within 4 ulp).
+
+
+### P0.5e follow-up (2026-12-21)
+
+A Triton RoPE apply kernel (accepting non-contiguous q/k views) plus shared tables and fused CUDA RMSNorm bring graph GPU work to 2.764 ms/decode step (from 2.895); clean mixed serving improves to 219.4 ms, fixed is flat within noise. GPU tests 25 passed. Next: RMSNorm+residual or other graph-internal kernel fusion.
