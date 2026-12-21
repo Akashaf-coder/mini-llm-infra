@@ -209,3 +209,19 @@ def test_engine_runs_on_gpu() -> None:
     assert len(outputs) == 2
     assert all(len(out.output_token_ids) == 8 for out in outputs)
     assert torch.cuda.max_memory_allocated() > 0
+
+
+def test_fused_rms_norm_matches_explicit_formula() -> None:
+    from mini_llm_infra.model.layers import RMSNorm
+
+    torch.manual_seed(5)
+    x = torch.randn(8, 1, 896, device="cuda", dtype=torch.float16)
+    norm = RMSNorm(896, eps=1e-6, device="cuda", dtype=torch.float16)
+    norm.weight.data.uniform_(0.8, 1.2)
+    actual = norm(x)
+    variance = x.float().pow(2).mean(dim=-1, keepdim=True)
+    expected = x * torch.rsqrt(variance + norm.eps).to(x.dtype)
+    expected = expected * norm.weight.to(x.dtype)
+    _assert_close_with_report(
+        actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="fused RMSNorm vs explicit fp16"
+    )

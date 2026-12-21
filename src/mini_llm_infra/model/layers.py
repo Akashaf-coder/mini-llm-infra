@@ -58,6 +58,13 @@ class RMSNorm(nn.Module):
         if x.shape[-1] != self.hidden_size:
             raise ValueError(f"RMSNorm expects last dim {self.hidden_size}, got {x.shape[-1]}")
         dtype = x.dtype
+        if x.device.type == "cuda" and hasattr(F, "rms_norm"):
+            # Fused CUDA RMSNorm: one or two kernels instead of pow/mean/rsqrt/cast
+            # chains per norm.  CPU keeps the explicit float32 reference formula;
+            # fp16 CUDA parity is checked within the declared 4-ulp budget (one
+            # extra rounding from the fused path versus the explicit formula).
+            weight = self.weight.to(dtype) if self.weight is not None else None
+            return F.rms_norm(x, (self.hidden_size,), weight, self.eps)
         variance = x.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)
         x = x * torch.rsqrt(variance + self.eps).to(dtype)
         if self.weight is not None:
