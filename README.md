@@ -163,13 +163,13 @@ kernel itself is 1.26–1.73x faster per layer than SDPA gather in this run. See
 [`docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md`](docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md)
 and `results/2026-12-21/`. The 2026-12-16 serving rows remain invalid; see the errata.
 
-**P0.5c follow-up (`19f1e37`, `2500324`, `c31d0bd`)**: `triton_paged` prefill uses
-SDPA; q/k/v and gate/up weights are cached as fused GEMMs (state_dict names unchanged);
-RoPE cos/sin tables are built once per forward and shared by all layers; and a graph
-reference cycle was fixed so repeated captures are stable. Final clean 5-repeat Qwen2
-serving: graph fixed **238.4 ms** (3.65x faster than HF 869.9), mixed **266.8 ms**
-(3.36x faster than HF 896.3); graph GPU work is **3.619 ms/decode step** by CUDA-event
-timing. GPU tests: 23 passed. See the corrected report for all steps.
+**P0.5d follow-up (`19f1e37`, `2500324`, `c31d0bd`, `b6c1168`)**: `triton_paged` prefill
+uses SDPA; q/k/v and gate/up weights are fused GEMMs (state_dict names unchanged);
+RoPE cos/sin tables are shared across layers; CUDA RMSNorm uses the fused
+`F.rms_norm`; and the graph-state reference cycle is fixed. Final clean 5-repeat Qwen2
+serving: graph fixed **208.8 ms** (3.94x faster than HF 821.8), mixed **238.1 ms**
+(3.55x faster than HF 846.4); graph GPU work is **2.895 ms/decode step** by CUDA-event
+timing. GPU tests: 24 passed. See the corrected report for all steps.
 
 ## 5. Reproduce
 

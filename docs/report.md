@@ -293,3 +293,8 @@ SDPA prefill fallback + cached fused q/k/v and gate/up GEMMs take graph serving 
 ### P0.5c follow-up (2026-12-21)
 
 Shared RoPE tables across layers (one gather per forward, one position check) and the SDPA prefill/fused-GEMM changes bring clean graph serving to 238.4 ms fixed / 266.8 ms mixed (5-repeat medians, commit c31d0bd), 3.65x/3.36x faster than HF. CUDA-event graph GPU work is 3.619 ms/decode step; remaining time is graph-internal kernels.
+
+
+### P0.5d follow-up (2026-12-21)
+
+Fused CUDA RMSNorm (F.rms_norm; CPU keeps explicit reference) cuts graph serving to 208.8 ms fixed / 238.1 ms mixed (5-repeat clean medians, commit b6c1168), 3.94x/3.55x faster than HF. GPU work is 2.895 ms/decode step; GPU tests 24 passed (new RMSNorm fp16 parity within 4 ulp).

@@ -187,6 +187,29 @@ sampling wall 2.848 ms (residual -0.771 ms from overlap). Non-graph paths also b
 SDPA fixed 1054.3 -> 851.7 ms / mixed 1146.0 -> 961.2 ms (now within ~5% of HF), though
 HF timings vary run-to-run. This is the current best clean graph result.
 
+## P0.5d follow-up — fused CUDA RMSNorm
+
+**Commit `b6c1168`** (clean, `git_dirty=false`): CUDA tensors use
+`torch.nn.functional.rms_norm` in `RMSNorm.forward` (CPU keeps the explicit float32
+reference formula for parity). This replaces the pow/mean/rsqrt/cast chain of every
+norm with the fused CUDA op; a GPU test checks the fused result against the explicit
+fp16 formula inside the declared 4-ulp budget. GPU tests: **24 passed**.
+
+Clean Qwen2 5-repeat serving (batch 8, output 64):
+
+| path | fixed ms | mixed ms | ours tok/s fixed/mixed | TTFT fixed/mixed |
+|---|---:|---:|---:|---:|
+| graph before RMSNorm (`c31d0bd`) | 238.4 | 266.8 | 2147 / 1919 | 23.4 / 33.3 |
+| graph with fused CUDA RMSNorm (`b6c1168`) | **208.8** | **238.1** | **2452 / 2151** | **21.3 / 31.4** |
+| HF in the new run | 821.8 | 846.4 | 623 / 605 | 15.2 / 15.0 |
+
+This is **12.4% lower fixed / 10.8% lower mixed** graph latency versus the shared-RoPE
+run; the final graph path is **3.94x faster than HF fixed / 3.55x faster mixed**.
+CUDA-event graph GPU work drops from 3.619 to **2.895 ms/decode step**; sampling wall
+2.470 ms, residual -0.425 ms due overlap. Remaining decode cost is graph-internal GPU
+work (~2.9 ms/step); next candidates are RMSNorm+residual or QKV+RoPE fused kernels,
+while keeping the fp16/4-ulp parity tests green.
+
 ## P1 — corrected measurements
 
 ### Triton launch-config sweep (`triton_tuning-1/`)
