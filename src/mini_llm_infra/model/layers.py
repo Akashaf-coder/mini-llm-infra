@@ -95,9 +95,33 @@ class MLP(nn.Module):
         self.gate_proj = nn.Linear(hidden_size, intermediate_size, bias=bias)
         self.up_proj = nn.Linear(hidden_size, intermediate_size, bias=bias)
         self.down_proj = nn.Linear(intermediate_size, hidden_size, bias=bias)
+        self._gate_up_cache: tuple[torch.Tensor, torch.Tensor | None] | None = None
+        self._gate_up_cache_key: object | None = None
+
+    def _fused_gate_up(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
+        weights = (self.gate_proj.weight, self.up_proj.weight)
+        biases = (self.gate_proj.bias, self.up_proj.bias)
+        key = (
+            tuple(weight._version for weight in weights),
+            x.device,
+            x.dtype,
+        )
+        if self._gate_up_cache is None or self._gate_up_cache_key != key:
+            with torch.no_grad():
+                weight = torch.cat(weights, dim=0)
+                bias = None
+                if any(bias_i is not None for bias_i in biases):
+                    if any(bias_i is None for bias_i in biases):
+                        raise RuntimeError("gate/up projections must all have biases or none")
+                    bias = torch.cat([bias_i for bias_i in biases if bias_i is not None], dim=0)
+            self._gate_up_cache = (weight, bias)
+            self._gate_up_cache_key = key
+        return self._gate_up_cache
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.down_proj(_ACTIVATIONS[self.hidden_act](self.gate_proj(x)) * self.up_proj(x))
+        weight, bias = self._fused_gate_up(x)
+        gate, up = F.linear(x, weight, bias).chunk(2, dim=-1)
+        return self.down_proj(_ACTIVATIONS[self.hidden_act](gate) * up)
 
 
 def num_parameters(module: nn.Module) -> int:

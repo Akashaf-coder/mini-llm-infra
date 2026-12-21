@@ -27,6 +27,7 @@ from typing import Any, cast
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from mini_llm_infra.cache.base import KVCache
 from mini_llm_infra.config import ModelConfig
@@ -81,6 +82,30 @@ class Attention(nn.Module):
         self.o_proj = nn.Linear(
             query_dim, config.hidden_size, bias=config.o_proj_bias, device=device, dtype=dtype
         )
+        # Cached concatenations of the q/k/v weights.  They are plain attributes,
+        # not parameters/buffers, so state_dict and HF weight mapping stay intact.
+        self._qkv_cache: tuple[torch.Tensor, torch.Tensor | None] | None = None
+        self._qkv_cache_key: object | None = None
+
+    def _fused_qkv(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
+        weights = (self.q_proj.weight, self.k_proj.weight, self.v_proj.weight)
+        biases = (self.q_proj.bias, self.k_proj.bias, self.v_proj.bias)
+        key = (
+            tuple(weight._version for weight in weights),
+            hidden_states.device,
+            hidden_states.dtype,
+        )
+        if self._qkv_cache is None or self._qkv_cache_key != key:
+            with torch.no_grad():
+                weight = torch.cat(weights, dim=0)
+                bias = None
+                if any(bias_i is not None for bias_i in biases):
+                    if any(bias_i is None for bias_i in biases):
+                        raise RuntimeError("q/k/v projections must all have biases or none")
+                    bias = torch.cat([bias_i for bias_i in biases if bias_i is not None], dim=0)
+            self._qkv_cache = (weight, bias)
+            self._qkv_cache_key = key
+        return self._qkv_cache
 
     def forward(
         self,
@@ -96,9 +121,14 @@ class Attention(nn.Module):
                 "where their K/V slots live"
             )
 
-        q = self.q_proj(hidden_states).view(batch, seq, self.num_heads, self.head_dim)
-        k = self.k_proj(hidden_states).view(batch, seq, self.num_kv_heads, self.head_dim)
-        v = self.v_proj(hidden_states).view(batch, seq, self.num_kv_heads, self.head_dim)
+        qkv_weight, qkv_bias = self._fused_qkv(hidden_states)
+        qkv = F.linear(hidden_states, qkv_weight, qkv_bias)
+        q_dim = self.num_heads * self.head_dim
+        kv_dim = self.num_kv_heads * self.head_dim
+        q, k, v = qkv.split((q_dim, kv_dim, kv_dim), dim=-1)
+        q = q.view(batch, seq, self.num_heads, self.head_dim)
+        k = k.view(batch, seq, self.num_kv_heads, self.head_dim)
+        v = v.view(batch, seq, self.num_kv_heads, self.head_dim)
 
         validate_positions = not getattr(metadata, "skip_validation", False)
         q = self.rope.apply(q, positions, validate=validate_positions)
