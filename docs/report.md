@@ -24,7 +24,7 @@ GPU data: `results/2026-11-19/`.
 | Ops | env fingerprint, model download, benchmark dispatcher, plotting, table extraction, profiler, cloud bootstrap | `scripts/` |
 
 Code: 5.5 k lines `src/`, 2.7 k lines tests, 2.6 k lines benchmarks/scripts.
-Tests: **262 CPU/MPS + 22 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
+Tests: **262 CPU/MPS + 23 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
 kernel's addressing is verified on CPU by a stride-accurate simulation
 (`tests/unit/test_triton_kernel_logic.py`); the kernel itself needs CUDA.
 
@@ -278,3 +278,8 @@ See [p0-p1-p2-gpu-validation.md](experiments/p0-p1-p2-gpu-validation.md). On the
 ## Corrected P0/P1/P2 GPU validation (2026-12-21)
 
 After fixing the serving attention-backend bug, the corrected rerun (commit `16480ad`, 22 GPU tests, all 13 stages) shows `triton_paged + CUDA graph` at **285.2 ms vs HF 923.1 ms fixed (3.24x faster)** and **327.0 ms vs HF 891.4 ms mixed (2.73x faster)** for batch 8, output 64, 5-repeat medians. SDPA and triton_paged without graph are still 1.15–1.36x slower than HF; the graph is the big end-to-end win. Profiling (`benchmarks/profile_serving.py`) shows the graph path's `sampling_ms` contains the graph's asynchronous GPU work/wait, with scheduler/prefill/unaccounted ~30% of remaining wall. Full tables, P1/P2 corrected numbers and caveats: [corrected report](experiments/p0-p1-p2-gpu-validation-2026-12-21.md).
+
+
+### P0.5 follow-up (2026-12-21)
+
+`triton_paged` prefill now uses the fused SDPA fallback; graph fixed/mixed serving improved to 276.7/311.4 ms (5-repeat medians) at commit 19f1e37, with 23 GPU tests passing. The new CUDA-event split measures graph GPU work at 4.219 ms/decode step and sampling wait at 3.466 ms/step (overlap gives a negative residual), so the remaining decode bottleneck is graph-internal GPU kernels; next work is projection/MLP GEMM or kernel fusion.

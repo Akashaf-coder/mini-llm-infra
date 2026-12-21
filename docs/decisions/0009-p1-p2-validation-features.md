@@ -60,7 +60,7 @@ shapes (one capture per decode batch size), and no attempt to capture sampling.
 * CPU: `262 passed, 22 deselected`; lint/mypy clean.  Added tests cover chunked
   prompt slicing, sampling only completed rows, preemption release/recompute,
   batched no-cache parity and CUDA-graph plumbing fallback.
-* GPU: 22/22 CUDA tests pass on the 4090 D, including `triton_paged` and the CUDA-graph
+* GPU: 23/23 CUDA tests pass (including the later prefill-fallback parity test) on the 4090 D, including `triton_paged` and the CUDA-graph
   parity test. `scripts/run_all_p0_p1_p2.sh` completed all 11 stages (after the
   preemption-order fix in `74f00cf`); raw rows and caveats are in the 2026-12-16 report.
 * The single-session runner is `scripts/run_all_p0_p1_p2.sh`; it gates on the GPU

@@ -9,7 +9,7 @@ the superseded 2026-12-16 serving rows are retained only for the errata.
 - NVIDIA GeForce RTX 4090 D, 24.5 GB; driver 580.105.08
 - Torch 2.15.0+cu132, CUDA 13.2, Triton 3.9.0, Python 3.12.3, transformers 5.22.2
 - Repo commit `16480ad`, `git_dirty=false` for the selected result directories
-- GPU gate: **22 GPU tests passed** (`pytest -m gpu -q`)
+- GPU gate: **22 GPU tests passed** at the initial run (`pytest -m gpu -q`); after the P0.5 prefill-parity test was added, **23 passed**
 - `bash scripts/run_all_p0_p1_p2.sh`: **13 stages, all rc=0**
 - Qwen2-0.5B weights downloaded from ModelScope; weights are not committed.
 
@@ -97,6 +97,39 @@ Interpretation, with an important async caveat:
 Next optimisation should therefore be chosen from this profile: reduce graph-side GPU
 work/wait or overlap it, and reduce the ~100 ms non-wait scheduler/prefill/unaccounted
 overhead. Do not add more features before that.
+
+## P0.5 follow-up — SDPA prefill fallback and graph timing split
+
+**Commit `19f1e37`**: `TritonPagedAttentionBackend.forward(q_len>1)` now falls back to
+the fused SDPA backend instead of eager (decode kernel/graph unchanged). A GPU prefill
+parity test was added; `pytest -m gpu` is now **23 passed**. Clean runs at `19f1e37`
+(`git_dirty=false`) in `p0_serving_qwen2_triton_paged_graph-2/` and
+`p0_serving_qwen2_triton_paged-2/` (5-repeat medians, same workload):
+
+| path | fixed before → after | mixed before → after |
+|---|---:|---:|
+| triton_paged + graph wall ms | 285.2 → 276.7 | 327.0 → 311.4 |
+| triton_paged (no graph) wall ms | 1006.9 → 969.7 | 1036.7 → 977.7 |
+| triton_paged (no graph) TTFT ms | 29.9 → 26.1 | 50.7 → 39.0 |
+| triton_paged + graph TTFT ms | 33.0 → 27.9 | 52.4 → 40.4 |
+
+This is a small (~3–6%) latency improvement, not a new order of magnitude; the new
+run's HF medians also moved (923→815 fixed, 891→850 mixed) so compare absolute numbers
+and repeat count, not only ratios.
+
+Graph timing pass (`profile_qwen2_graph_timing/`, 16 decode steps, CUDA events around
+graph replay + sampler wrapper):
+
+- `graph_gpu_ms`: **4.219 ms per decode step**
+- `sampling_wall_ms`: **3.466 ms per step**
+- `sampling_excess_ms`: **-0.753 ms** (negative because part of the graph runs between
+  the replay-return and the sampler call; it is not a pure sampler cost)
+
+So the graph's GPU work (~4.2 ms/step) is the dominant remaining decode cost, and the
+sampler wait only accounts for the tail after that overlap. Host-only or scheduler-only
+changes cannot remove this; the next optimisation must reduce work inside the graph
+(projection/MLP GEMM fusion, fewer kernels) or improve prefill. The `graph_gpu_ms` pass
+is separate from the earlier accounting table, so do not add the two buckets directly.
 
 ## P1 — corrected measurements
 
