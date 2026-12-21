@@ -21,3 +21,6 @@ CUDA-graph flag was inactive. The HF side was also `attn_implementation="eager"`
   any SDPA or CUDA-graph serving result.
 
 See `docs/experiments/errata-2026-12-17-serving-backend.md`.
+
+
+**Follow-up 2026-12-21**: corrected GPU rerun completed after the fix; see docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md. Clean results show graph 3.24x/2.73x faster than HF, while non-graph SDPA/triton_paged remain 1.15–1.36x slower than HF.

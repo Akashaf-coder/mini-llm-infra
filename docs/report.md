@@ -273,3 +273,8 @@ against vLLM, any "production-ready" claim.
 ## P0/P1/P2 GPU validation (2026-12-16; serving errata 2026-12-17)
 
 See [p0-p1-p2-gpu-validation.md](experiments/p0-p1-p2-gpu-validation.md). On the RTX 4090 D the fused paged decode kernel is 1.53–2.26x faster per layer than SDPA gather; CUDA graph decode passes the GPU parity test; the Triton tuning sweep, batch 1/2/4/8 uncached baseline, chunked prefill and recompute preemption were measured. **Serving rows from this run are invalidated**: a benchmark bug fixed in `d996b3d` built the model with eager attention, so labels for SDPA/triton_paged/CUDA graph were false and `--cuda-graph` was inactive. Rerun is pending; see [the errata](experiments/errata-2026-12-17-serving-backend.md).
+
+
+## Corrected P0/P1/P2 GPU validation (2026-12-21)
+
+After fixing the serving attention-backend bug, the corrected rerun (commit `16480ad`, 22 GPU tests, all 13 stages) shows `triton_paged + CUDA graph` at **285.2 ms vs HF 923.1 ms fixed (3.24x faster)** and **327.0 ms vs HF 891.4 ms mixed (2.73x faster)** for batch 8, output 64, 5-repeat medians. SDPA and triton_paged without graph are still 1.15–1.36x slower than HF; the graph is the big end-to-end win. Profiling (`benchmarks/profile_serving.py`) shows the graph path's `sampling_ms` contains the graph's asynchronous GPU work/wait, with scheduler/prefill/unaccounted ~30% of remaining wall. Full tables, P1/P2 corrected numbers and caveats: [corrected report](experiments/p0-p1-p2-gpu-validation-2026-12-21.md).

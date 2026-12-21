@@ -1,5 +1,9 @@
 # P0/P1/P2 GPU validation — RTX 4090 D, 2026-12-16
 
+> **Superseded for serving:** the corrected clean rerun is in
+> [p0-p1-p2-gpu-validation-2026-12-21.md](p0-p1-p2-gpu-validation-2026-12-21.md).
+> The serving rows below were produced with eager attention and are retained only as errata.
+
 ## Environment and scope
 
 - GPU: NVIDIA GeForce RTX 4090 D, 24.5 GB; driver 595.71.05

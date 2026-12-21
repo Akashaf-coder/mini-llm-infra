@@ -1,0 +1,21 @@
+function,count,cpu_total_ms,cpu_self_ms
+torch/utils/_contextlib.py(154): inference_mode,12,699.592675,0.1595540000000183
+torch/nn/modules/module.py(1791): _call_impl,1164,486.1976149999998,4.29476099999987
+profile_serving.py(539): <module>,1,247.881512,0.010995999999984633
+profile_serving.py(433): main,1,247.870516,0.1443430000000226
+mini_llm_infra/engine.py(222): step,4,247.05758299999997,0.1932220000000816
+mini_llm_infra/engine.py(246): _run_plan,4,238.89423299999999,0.37720899999996615
+mini_llm_infra/runner/model_runner.py(166): decode,4,233.234186,0.028067999999992023
+mini_llm_infra/runner/model_runner.py(145): execute,4,233.120763,0.04823300000000746
+mini_llm_infra/model/transformer.py(131): forward,4,232.78076899999996,1.2093529999999957
+mini_llm_infra/model/attention.py(211): forward,96,226.55296700000005,2.8047780000006197
+mini_llm_infra/model/attention.py(85): forward,96,152.518935,6.194589999999748
+mini_llm_infra/model/rope.py(51): apply,192,72.09586300000002,13.073575999999852
+mini_llm_infra/model/layers.py(57): forward,196,42.448756999999986,6.306954000000185
+torch/nn/modules/linear.py(130): forward,676,36.64398200000003,1.2062179999998837
+<built-in function linear>,676,34.666206999999964,2.2254579999996738
+mini_llm_infra/kernels/triton_paged_attention.py(183): forward_paged,96,34.655207000000125,7.461552999999648
+<built-in method to of Tensor object at 0x7f3a4c39ff70>,1784,29.950564999999546,6.978324999999325
+mini_llm_infra/model/layers.py(99): forward,96,22.760854000000034,1.8518379999995926
+triton/runtime/jit.py(375): <lambda>,96,18.40287200000003,1.0047170000001697
+triton/runtime/jit.py(733): run,96,17.398154999999864,4.773387999999362

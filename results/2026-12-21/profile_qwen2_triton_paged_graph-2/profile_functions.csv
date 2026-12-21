@@ -1,0 +1,21 @@
+function,count,cpu_total_ms,cpu_self_ms
+profile_serving.py(539): <module>,1,43.886688,0.011243000000002211
+profile_serving.py(433): main,1,43.875445,0.13509999999999855
+mini_llm_infra/engine.py(222): step,4,42.914657000000005,0.18570000000000075
+mini_llm_infra/engine.py(246): _run_plan,4,33.524053,0.3536950000000124
+torch/utils/_contextlib.py(154): inference_mode,4,14.574085000000002,0.08919900000000508
+mini_llm_infra/sampling.py(50): sample,4,14.365241000000001,0.10587699999999677
+mini_llm_infra/runner/model_runner.py(166): decode,4,14.274159000000001,0.05074399999999332
+mini_llm_infra/runner/model_runner.py(98): replay,4,14.126137000000003,0.04393299999999544
+<built-in method tolist of Tensor object at 0x7f72608399a0>,4,13.630503000000001,0.0643159999999989
+torch/cuda/graphs.py(705): replay,4,13.301498000000004,0.0631369999999988
+<built-in method replay of pybind11_builtins.pybind11_detail_function_record_v1_system_libstdcpp_gxx_abi_1xxx_use_cxx11_abi_1 object at 0x7f73a3baded0>,4,13.238361000000005,0.06762800000000152
+mini_llm_infra/scheduler/continuous.py(119): schedule,4,9.154996,0.19209199999999238
+mini_llm_infra/scheduler/continuous.py(330): _build_plan,4,5.429968000000001,0.23068399999998382
+mini_llm_infra/runner/input_builder.py(64): build,4,4.047569999999998,0.018990999999999984
+mini_llm_infra/runner/input_builder.py(116): _build_decode,4,4.028578999999998,0.8722050000000263
+<built-in method to of Tensor object at 0x7f7260838500>,24,3.9283389999999985,0.09382700000000749
+mini_llm_infra/scheduler/continuous.py(154): _plan_decode,4,3.3889690000000066,0.28443100000001276
+mini_llm_infra/cache/block_table.py(93): append_slots,32,2.7024599999999745,0.15703399999995474
+mini_llm_infra/cache/block_table.py(129): slots_for,32,2.465537000000008,0.7364190000000103
+<string>(2): __init__,16,1.2561719999999987,0.057700999999992744

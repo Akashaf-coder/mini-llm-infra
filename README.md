@@ -154,39 +154,14 @@ paged gather plus unfused launches per layer), against HF's ~2.1 ms fused step. 
 the reverse of the CPU result and it is reported as such
 ([serving-qwen2.md](docs/experiments/serving-qwen2.md)).
 
-**P0/P1/P2 GPU validation (2026-12-16, RTX 4090 D)**: the fused paged decode kernel is
-1.53–2.26x faster per layer than SDPA gather; CUDA graph decode passes the GPU parity test;
-the Triton tuning sweep and batch 1/2/4/8 uncached baseline are valid. **Serving rows in
-this dataset are INVALID for backend comparisons**: a benchmark bug (fixed in `d996b3d`)
-built the model with eager attention, so rows labelled SDPA/triton_paged/CUDA graph ran
-eager and the graph was inactive. They must be rerun; do not quote them. See
-[`docs/experiments/p0-p1-p2-gpu-validation.md`](docs/experiments/p0-p1-p2-gpu-validation.md)
-and [`docs/experiments/errata-2026-12-17-serving-backend.md`](docs/experiments/errata-2026-12-17-serving-backend.md).
-
-## P0/P1/P2 single-session GPU validation
-
-```bash
-bash scripts/run_all_p0_p1_p2.sh   # CUDA host, repo root; logs in .p0p1p2_logs/
-```
-
-Opt-in: `chunked_prefill`, `enable_preemption` (recompute), `triton_paged` and
-`--cuda-graph` decode are implemented; their GPU measurements are pending — do not
-cite v1 numbers as P1/P2 results.
-
-### Profile the serving bottleneck (P0.5)
-
-```bash
-# after the corrected serving rerun, on the CUDA host
-uv run python benchmarks/profile_serving.py --device cuda \
-  --hf-path models/Qwen2-0.5B --num-requests 8 --prompt-len 256 \
-  --output-len 64 --max-num-seqs 8 --attention-backend triton_paged \
-  --cuda-graph --workload fixed --decode-steps 4
-```
-
-It records engine accounting (scheduler/prefill/decode/sampling/unaccounted), a
-`torch.profiler` top-ops/functions table and Chrome trace, and per-module CUDA-event
-totals (`components.csv`). See the script docstring; it is a diagnostic, not a benchmark
-replacement.
+**Corrected P0/P1/P2 GPU validation (2026-12-21, RTX 4090 D)**: after fixing the
+serving backend-selection bug, the engine with `triton_paged + CUDA graph` is **3.24x
+faster than HF on fixed (285.2 vs 923.1 ms) and 2.73x faster on mixed (327.0 vs 891.4 ms)**
+at batch 8/output 64 (5-repeat medians). SDPA and triton_paged without a graph are still
+1.15–1.36x slower than HF; the graph is what moves end-to-end. The fused paged decode
+kernel itself is 1.26–1.73x faster per layer than SDPA gather in this run. See
+[`docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md`](docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md)
+and `results/2026-12-21/`. The 2026-12-16 serving rows remain invalid; see the errata.
 
 ## 5. Reproduce
 

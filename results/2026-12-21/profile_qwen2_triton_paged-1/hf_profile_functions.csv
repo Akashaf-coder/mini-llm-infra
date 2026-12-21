@@ -1,0 +1,21 @@
+function,count,cpu_total_ms,cpu_self_ms
+torch/nn/modules/module.py(1791): _call_impl,1908,998.5131789999995,6.249866000000289
+threading.py(1030): _bootstrap,1,253.924042,0.0021559999999881257
+threading.py(1073): _bootstrap_inner,1,253.921886,0.0038099999999976716
+tqdm/_monitor.py(69): run,1,253.918076,0.0014680000000225845
+threading.py(655): wait,1,253.91660799999997,0.0045509999999776484
+threading.py(359): wait,1,253.912057,253.912057
+profile_serving.py(539): <module>,1,253.904914,0.015212999999988824
+profile_serving.py(498): main,1,253.889701,0.04802400000000489
+torch/utils/_contextlib.py(154): inference_mode,1,253.446165,0.13323199999998905
+bench_serving.py(140): run_hf,1,253.25085,0.8034600000003411
+nn.Module: Qwen2ForCausalLM_0,6,247.78590799999995,0.040193999999952205
+transformers/utils/generic.py(937): wrapper,6,247.69616900000003,0.08547600000006059
+transformers/models/qwen2/modeling_qwen2.py(413): forward,6,247.53224600000001,0.15788999999995576
+nn.Module: Qwen2Model_0,6,246.376924,0.029987999999990276
+transformers/utils/generic.py(1019): wrapper,6,246.294507,0.22201600000003238
+transformers/utils/output_capturing.py(250): wrapper,6,245.83898499999998,0.26292199999996957
+transformers/models/qwen2/modeling_qwen2.py(331): forward,6,245.26157199999997,1.6767469999997924
+transformers/modeling_layers.py(82): __call__,144,231.84995099999998,0.7875460000000721
+transformers/models/qwen2/modeling_qwen2.py(261): forward,144,229.58626000000027,3.800664000000493
+transformers/models/qwen2/modeling_qwen2.py(187): forward,144,136.66997199999975,7.246624999999745

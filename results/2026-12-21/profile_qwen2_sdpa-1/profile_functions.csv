@@ -1,0 +1,21 @@
+function,count,cpu_total_ms,cpu_self_ms
+torch/utils/_contextlib.py(154): inference_mode,12,596.0263229999998,0.15919899999993503
+torch/nn/modules/module.py(1791): _call_impl,1164,412.5092050000002,3.9029560000000267
+profile_serving.py(539): <module>,1,212.22865,0.014320999999996274
+profile_serving.py(433): main,1,212.214329,0.1341689999999944
+mini_llm_infra/engine.py(222): step,4,211.318169,0.17810900000001129
+mini_llm_infra/engine.py(246): _run_plan,4,203.90117600000005,0.35785500000017784
+mini_llm_infra/runner/model_runner.py(166): decode,4,198.698112,0.026478999999984806
+mini_llm_infra/runner/model_runner.py(145): execute,4,198.593456,0.049152999999998434
+mini_llm_infra/model/transformer.py(131): forward,4,198.277112,1.022518999999971
+mini_llm_infra/model/attention.py(211): forward,96,193.00386100000006,2.3472789999999635
+mini_llm_infra/model/attention.py(85): forward,96,133.16778199999987,5.600352999999759
+mini_llm_infra/model/rope.py(51): apply,192,56.60496600000002,10.704039999999823
+mini_llm_infra/model/layers.py(57): forward,196,33.57175999999997,4.8270170000004
+torch/nn/modules/linear.py(130): forward,676,29.364469000000046,1.0338240000007415
+<built-in function linear>,676,27.63106900000008,1.9939809999998408
+<built-in method to of Tensor object at 0x7f33d56349b0>,1784,22.86343699999925,5.781195999999448
+mini_llm_infra/cache/paged.py(37): read,96,19.88228799999987,6.077167000000421
+mini_llm_infra/model/layers.py(99): forward,96,18.711984000000122,1.6698480000003473
+mini_llm_infra/kernels/sdpa_attention.py(40): forward,96,18.22906000000002,0.7759270000000907
+mini_llm_infra/model/attention.py(145): _write_cache,96,11.462152999999953,2.3634309999999696

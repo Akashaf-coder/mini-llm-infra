@@ -37,6 +37,10 @@ In `bench_serving.py` the attention backend is chosen before the model is built,
 the chosen backend, and a runtime assertion rejects a backend mismatch. `profile_serving.py`
 uses the same corrected construction.
 
+## Follow-up: corrected rerun completed 2026-12-21
+
+A clean rerun on a new RTX 4090 D is recorded in [p0-p1-p2-gpu-validation-2026-12-21.md](p0-p1-p2-gpu-validation-2026-12-21.md): the graph path is 3.24x faster than HF fixed / 2.73x faster mixed. The invalid rows below remain in `results/2026-12-16/` with this warning.
+
 ## Status / next action
 
 Rerun corrected P0 serving (sdpa, triton_paged, triton_paged+cuda-graph), P1 repeat-30 and
