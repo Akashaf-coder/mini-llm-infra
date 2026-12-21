@@ -131,6 +131,39 @@ changes cannot remove this; the next optimisation must reduce work inside the gr
 (projection/MLP GEMM fusion, fewer kernels) or improve prefill. The `graph_gpu_ms` pass
 is separate from the earlier accounting table, so do not add the two buckets directly.
 
+## P0.5b follow-up — SDPA prefill, fused QKV/MLP projections
+
+**Commits `19f1e37` + `2500324`** (clean result dirs `git_dirty=false`):
+
+1. `triton_paged` prefill fallback is SDPA instead of eager (GPU parity test added;
+   23 GPU tests pass).
+2. `Attention` caches a concatenated q/k/v weight and runs one GEMM; `MLP` caches a
+   concatenated gate/up weight and runs one GEMM. The original parameters and
+   state_dict/HF weight names are unchanged; parameter version/device/dtype
+   invalidate the plain-attribute caches. The 19 tests in
+   `tests/parity/test_cache_parity.py` + HF Qwen2 parity pass on CPU.
+3. Fixed a `ModelRunner` <-> `_DecodeGraph` reference cycle that kept old CUDA graphs
+   alive across repeat runs; with three-fused GEMMs, the fifth repeat could otherwise
+   fail graph capture. Repeats now succeed cleanly.
+
+Clean Qwen2 serving (batch 8, output 64, 5-repeat medians):
+
+| path | fixed ms | mixed ms |
+|---|---:|---:|
+| corrected baseline, `16480ad` | 285.2 | 327.0 |
+| after SDPA prefill, `19f1e37` | 276.7 | 311.4 |
+| after projection fusion, `2500324` | **264.2** | **294.3** |
+| HF in the final run | 840.5 | 847.5 |
+
+The final graph path is **3.18x faster than HF fixed / 2.88x faster mixed** in these
+runs; graph fixed latency is 7.4% below the original corrected baseline, mixed 10.0%
+below it. The final graph timing pass (`profile_qwen2_graph_timing-1/`, 16 decode
+steps, CUDA events around replay) measures **3.919 ms/step** GPU work, down from
+4.219 ms/step before fusion; sampling wall is 3.199 ms/step, residual -0.720 ms
+(overlap). The remaining decode bottleneck is still graph-internal GPU work; the next
+step is more kernel/GEMM fusion (e.g. RMSNorm/residual or QKV+RoPE), not host glue.
+All numbers are label/config consistent after the backend assertion fix.
+
 ## P1 — corrected measurements
 
 ### Triton launch-config sweep (`triton_tuning-1/`)

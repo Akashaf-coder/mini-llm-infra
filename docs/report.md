@@ -283,3 +283,8 @@ After fixing the serving attention-backend bug, the corrected rerun (commit `164
 ### P0.5 follow-up (2026-12-21)
 
 `triton_paged` prefill now uses the fused SDPA fallback; graph fixed/mixed serving improved to 276.7/311.4 ms (5-repeat medians) at commit 19f1e37, with 23 GPU tests passing. The new CUDA-event split measures graph GPU work at 4.219 ms/decode step and sampling wait at 3.466 ms/step (overlap gives a negative residual), so the remaining decode bottleneck is graph-internal GPU kernels; next work is projection/MLP GEMM or kernel fusion.
+
+
+### P0.5b follow-up (2026-12-21)
+
+SDPA prefill fallback + cached fused q/k/v and gate/up GEMMs take graph serving from 285.2/327.0 ms to 264.2/294.3 ms fixed/mixed (5-repeat medians, clean commit 2500324), and graph GPU work from 4.219 to 3.919 ms/decode step. HF in the same runs is 840.5/847.5 ms. A reference cycle in CUDA graph state was removed so repeated captures are stable.

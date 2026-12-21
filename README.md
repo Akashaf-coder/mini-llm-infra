@@ -163,10 +163,13 @@ kernel itself is 1.26–1.73x faster per layer than SDPA gather in this run. See
 [`docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md`](docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md)
 and `results/2026-12-21/`. The 2026-12-16 serving rows remain invalid; see the errata.
 
-**P0.5 follow-up (`19f1e37`)**: `triton_paged` prefill now falls back to SDPA instead of
-eager. 5-repeat medians improved slightly: graph fixed **276.7 ms**, mixed **311.4 ms**;
-graph replay itself is **4.22 ms/decode step** (CUDA-event split), so further gains need
-less work inside the graph (GEMM/kernel fusion) or faster prefill. GPU tests: 23 passed.
+**P0.5 follow-up (`19f1e37`, `2500324`)**: `triton_paged` prefill uses SDPA instead of
+eager; q/k/v and gate/up weights are cached as fused GEMMs (original state_dict names
+unchanged); and a graph-state reference cycle was fixed so repeated CUDA graph
+captures are stable. Final clean 5-repeat Qwen2 serving: graph fixed **264.2 ms**
+(3.18x faster than HF 840.5), mixed **294.3 ms** (2.88x faster than HF 847.5); graph
+GPU work is **3.919 ms/decode step** by CUDA-event split. GPU tests: 23 passed.
+See the corrected report for all steps.
 
 ## 5. Reproduce
 
