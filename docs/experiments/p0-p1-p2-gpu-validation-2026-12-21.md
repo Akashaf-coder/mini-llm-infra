@@ -236,6 +236,29 @@ within noise, mixed improves ~7.9%. Sampling wall 2.140 ms, residual -0.625 ms
 RMSNorm+residual fusion or other elementwise kernel fusion; Triton RoPE itself is
 small because the attention kernel still dominates.
 
+## P0.5f follow-up — fused SwiGLU
+
+**Commit `37de22a`** (clean, `git_dirty=false`): the gate/up projection is one
+contiguous `[*, 2*intermediate]` tensor. A Triton kernel reads the two halves and
+computes `silu(gate)*up` in one launch (`kernels/triton_swiglu.py`), replacing the
+SiLU + multiply kernels per layer; CPU / other activations keep the torch path.
+A GPU parity test checks fused vs torch inside the 4-ulp fp16 budget. GPU tests: **26
+passed**.
+
+Clean Qwen2 5-repeat serving (batch 8, output 64):
+
+| path | fixed ms | mixed ms | ours tok/s fixed/mixed | TTFT fixed/mixed | TPOT fixed/mixed |
+|---|---:|---:|---:|---:|---:|
+| graph before fused SwiGLU (`cf4b50b`) | 211.1 | 219.4 | 2426 / 2334 | 21.8 / 31.0 | 3.0 / 3.0 |
+| graph with fused SwiGLU (`37de22a`) | **188.8** | **215.7** | **2712 / 2374** | **18.4 / 29.1** | **2.7 / 3.0** |
+| HF in the new run | 924.0 | 944.1 | 554 / 542 | 16.3 / 16.4 | — |
+
+This is ~10.6% lower fixed latency and ~1.7% lower mixed versus the previous best;
+the graph GPU timing is the clearest signal: **2.764 → 2.483 ms/decode step**
+(10.2% lower). In this run the graph path is **4.89x faster than HF fixed / 4.38x
+faster mixed**. Sampling wall 2.082 ms, residual -0.401 ms (overlap). Next candidates:
+fuse residual add into RMSNorm, or fuse other elementwise ops in the graph.
+
 ## P1 — corrected measurements
 
 ### Triton launch-config sweep (`triton_tuning-1/`)

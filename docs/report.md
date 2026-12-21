@@ -303,3 +303,8 @@ Fused CUDA RMSNorm (F.rms_norm; CPU keeps explicit reference) cuts graph serving
 ### P0.5e follow-up (2026-12-21)
 
 A Triton RoPE apply kernel (accepting non-contiguous q/k views) plus shared tables and fused CUDA RMSNorm bring graph GPU work to 2.764 ms/decode step (from 2.895); clean mixed serving improves to 219.4 ms, fixed is flat within noise. GPU tests 25 passed. Next: RMSNorm+residual or other graph-internal kernel fusion.
+
+
+### P0.5f follow-up (2026-12-21)
+
+Fused Triton SwiGLU (one launch for silu*up on the fused gate/up projection) brings clean graph serving to 188.8 ms fixed / 215.7 ms mixed (5-repeat medians, commit 37de22a), 4.89x/4.38x faster than HF. Graph GPU work drops 2.764 -> 2.483 ms/decode step; GPU tests 26 passed.

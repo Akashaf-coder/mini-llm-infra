@@ -163,13 +163,14 @@ kernel itself is 1.26–1.73x faster per layer than SDPA gather in this run. See
 [`docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md`](docs/experiments/p0-p1-p2-gpu-validation-2026-12-21.md)
 and `results/2026-12-21/`. The 2026-12-16 serving rows remain invalid; see the errata.
 
-**P0.5e follow-up (`19f1e37`, `2500324`, `c31d0bd`, `b6c1168`, `cf4b50b`)**: `triton_paged`
-prefill uses SDPA; q/k/v and gate/up weights are fused GEMMs; RoPE cos/sin tables are
-shared across layers and RoPE application uses a Triton kernel (strided q/k views);
-CUDA RMSNorm uses fused `F.rms_norm`; graph-state reference cycle is fixed. Final
-clean 5-repeat Qwen2 serving: graph fixed **211.1 ms**, mixed **219.4 ms**; graph GPU
-work is **2.764 ms/decode step** by CUDA-event timing (fixed HF was an outlier in
-this run). GPU tests: 25 passed. See the corrected report for all steps.
+**P0.5f follow-up (`19f1e37`, `2500324`, `c31d0bd`, `b6c1168`, `cf4b50b`, `37de22a`)**:
+`triton_paged` prefill uses SDPA; q/k/v and gate/up weights are fused GEMMs; RoPE
+tables are shared and RoPE application uses a strided Triton kernel; CUDA RMSNorm uses
+fused `F.rms_norm`; SwiGLU (`silu(gate)*up`) is a fused Triton kernel; graph-state
+reference cycle is fixed. Final clean 5-repeat Qwen2 serving: graph fixed **188.8 ms**
+(4.89x faster than HF 924.0), mixed **215.7 ms** (4.38x faster than HF 944.1); graph
+GPU work is **2.483 ms/decode step** by CUDA-event timing. GPU tests: 26 passed. See
+the corrected report for all steps.
 
 ## 5. Reproduce
 
