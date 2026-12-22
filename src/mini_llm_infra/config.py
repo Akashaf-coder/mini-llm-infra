@@ -68,6 +68,8 @@ class ModelConfig:
     o_proj_bias: bool = False
     mlp_bias: bool = False
     hidden_act: str = "silu"
+    # experimental CUDA path (default off; needs GPU validation before enabling in benchmarks)
+    fused_add_rmsnorm: bool = False
 
     def __post_init__(self) -> None:
         _check_positive_int("vocab_size", self.vocab_size)

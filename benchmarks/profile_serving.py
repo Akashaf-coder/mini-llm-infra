@@ -87,11 +87,14 @@ def _build_ours(args, device, dtype):
             device=str(device),
             dtype=dtype,
             attention_backend=args.attention_backend,
+            fused_add_rmsnorm=args.fused_add_rmsnorm,
         )
         model_config = model.config
         model_name = Path(args.hf_path).name
     else:
         model_config, _, _, raw = configs_from_yaml(args.config)
+        if args.fused_add_rmsnorm:
+            model_config = model_config.replace(fused_add_rmsnorm=True)
         model = CausalLMModel(
             model_config,
             attention_backend=args.attention_backend,
@@ -272,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-num-seqs", type=int, default=8)
     parser.add_argument("--attention-backend", default=None)
     parser.add_argument("--cuda-graph", action="store_true")
+    parser.add_argument("--fused-add-rmsnorm", action="store_true")
     parser.add_argument("--workload", choices=["fixed", "mixed"], default="fixed")
     parser.add_argument("--impls", default="ours,hf", help="comma separated ours,hf")
     parser.add_argument("--decode-steps", type=int, default=4)
@@ -302,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
         hf_state = None
     else:
         model_config, _, _, raw = configs_from_yaml(args.config)
+        if args.fused_add_rmsnorm:
+            model_config = model_config.replace(fused_add_rmsnorm=True)
         model = CausalLMModel(
             model_config, attention_backend=args.attention_backend, device=device, dtype=dtype
         )
@@ -336,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         "dtype": dtype_label(dtype),
         "device": str(device),
         "attention_backend": args.attention_backend,
+        "fused_add_rmsnorm": args.fused_add_rmsnorm,
         "cuda_graph": args.cuda_graph,
         "workload": args.workload,
         "num_requests": len(workload.requests),

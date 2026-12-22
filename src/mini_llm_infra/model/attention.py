@@ -229,6 +229,7 @@ class DecoderLayer(nn.Module):
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
+        self.fused_add_rmsnorm = bool(getattr(config, "fused_add_rmsnorm", False))
         self.self_attn = Attention(config, layer_idx, rope, backend, device=device, dtype=dtype)
         self.mlp = MLP(
             config.hidden_size,
@@ -251,7 +252,23 @@ class DecoderLayer(nn.Module):
         metadata: AttentionMetadata,
         rope_tables: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
-        hidden_states = hidden_states + self.self_attn(
+        attn_out = self.self_attn(
             self.input_layernorm(hidden_states), positions, cache, metadata, rope_tables=rope_tables
         )
-        return hidden_states + self.mlp(self.post_attention_layernorm(hidden_states))
+        fused = None
+        post_weight = self.post_attention_layernorm.weight
+        if self.fused_add_rmsnorm and hidden_states.is_cuda and post_weight is not None:
+            from mini_llm_infra.kernels.triton_add_rmsnorm import fused_add_rmsnorm_triton  # noqa: PLC0415
+
+            fused = fused_add_rmsnorm_triton(
+                hidden_states,
+                attn_out,
+                post_weight,
+                self.post_attention_layernorm.eps,
+            )
+        if fused is not None:
+            added, normed = fused
+        else:
+            added = hidden_states + attn_out
+            normed = self.post_attention_layernorm(added)
+        return added + self.mlp(normed)

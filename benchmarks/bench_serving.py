@@ -206,6 +206,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--skip-hf", action="store_true")
     parser.add_argument(
+        "--fused-add-rmsnorm",
+        action="store_true",
+        help="experimental CUDA add+post_attention_RMSNorm kernel (off by default)",
+    )
+    parser.add_argument(
         "--cuda-graph",
         action="store_true",
         help="opt-in static CUDA graph for triton_paged decode (CUDA only)",
@@ -241,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
             device=str(device),
             dtype=dtype,
             attention_backend=attention_backend,
+            fused_add_rmsnorm=args.fused_add_rmsnorm,
         )
         model_config = model.config
         model_name = Path(args.hf_path).name
@@ -249,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
         model_config, _, _, raw = configs_from_yaml(
             args.config or (Path(__file__).parents[1] / "configs" / "tiny.yaml")
         )
+        if args.fused_add_rmsnorm:
+            model_config = model_config.replace(fused_add_rmsnorm=True)
         model = CausalLMModel(model_config, attention_backend=attention_backend, device=device, dtype=dtype)
         tokenizer = None
         model_name = raw.get("name", "tiny")
@@ -321,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         "block_size": 16,
         "hf_path": args.hf_path,
         "attention_backend": attention_backend,
+        "fused_add_rmsnorm": args.fused_add_rmsnorm,
         "cuda_graph": args.cuda_graph,
         "serving_repeat": args.serving_repeat,
         "seed": args.seed,

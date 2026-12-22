@@ -136,3 +136,17 @@ def test_batched_no_cache_matches_single_prompt_greedy(tiny_model: CausalLMModel
     assert result.num_forward_tokens == sum(
         sum(len(prompt) + step for prompt in prompts) for step in range(4)
     )
+
+
+def test_fused_add_rmsnorm_flag_cpu_matches_default(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    from mini_llm_infra.config import ModelConfig as _ModelConfig
+
+    assert isinstance(tiny_config, _ModelConfig)
+    fused_config = tiny_config.replace(fused_add_rmsnorm=True)
+    fused_model = CausalLMModel(fused_config, attention_backend="eager", device="cpu", dtype=torch.float32)
+    fused_model.load_state_dict(tiny_model.state_dict())
+    ids = torch.tensor([[3, 1, 4, 1, 5, 9], [2, 7, 1, 8, 2, 8]])
+    positions = torch.arange(6).unsqueeze(0).expand(2, 6)
+    assert torch.allclose(tiny_model.forward(ids, positions), fused_model.forward(ids, positions), atol=1e-6)

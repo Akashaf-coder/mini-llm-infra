@@ -267,3 +267,21 @@ def test_fused_swiglu_matches_torch() -> None:
     gate, up = projected.chunk(2, dim=-1)
     expected = torch.nn.functional.silu(gate) * up
     _assert_close_with_report(actual, expected, rtol=FP16_RTOL, atol=FP16_ATOL, label="fused SwiGLU vs torch")
+
+
+def test_fused_add_rmsnorm_matches_torch() -> None:
+    from mini_llm_infra.kernels.triton_add_rmsnorm import fused_add_rmsnorm_triton
+
+    torch.manual_seed(8)
+    residual = torch.randn(2, 4, 896, device="cuda", dtype=torch.float16)
+    delta = torch.randn(2, 4, 896, device="cuda", dtype=torch.float16) * 0.1
+    weight = torch.ones(896, device="cuda", dtype=torch.float16)
+    actual = fused_add_rmsnorm_triton(residual, delta, weight, 1e-6)
+    assert actual is not None
+    added, normed = actual
+    expected_added = residual + delta
+    expected_normed = torch.nn.functional.rms_norm(expected_added, (896,), weight, 1e-6)
+    _assert_close_with_report(added, expected_added, rtol=0.0, atol=0.0, label="fused add")
+    _assert_close_with_report(
+        normed, expected_normed, rtol=FP16_RTOL, atol=FP16_ATOL, label="fused add RMSNorm"
+    )

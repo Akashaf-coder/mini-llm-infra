@@ -11,6 +11,8 @@ README is written unless it is in `results/` as raw data.
 
 ---
 
+**New here?** Read the [project introduction](docs/project-introduction.md) (项目介绍) for the goals, architecture, final numbers and next steps.
+
 ## 1. What is implemented
 
 | Area | What exists | Baseline it is compared against |
@@ -30,7 +32,7 @@ CUDA host via one bootstrap script.
 
 ```bash
 uv sync --extra dev                             # Python 3.12 + deps from uv.lock
-uv run pytest -m "not gpu" -q                   # 262 CPU/MPS tests
+uv run pytest -m "not gpu" -q                   # 263 CPU/MPS tests
 uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
 
@@ -147,12 +149,12 @@ Full GPU dataset: `results/2026-11-19/` (attention, kv_cache, paged_kv, schedule
 serving, serving_qwen2_cuda), fingerprint: RTX 4090, driver 595.58.03, torch 2.15.0+cu132,
 CUDA 13.2, Triton 3.9.0.
 
-**Serving on that GPU (8 requests, fair token budget)**: Hugging Face is faster —
-1.24× on the tiny model and **1.91×/2.05× on Qwen2-0.5B**, with TTFT 2.8–3.1× better. The
-engine's step costs 31.7–35.2 ms for a 24-layer model at batch 8 (~1.3 ms per layer: a
-paged gather plus unfused launches per layer), against HF's ~2.1 ms fused step. That is
-the reverse of the CPU result and it is reported as such
-([serving-qwen2.md](docs/experiments/serving-qwen2.md)).
+> **Historical serving caveat (errata 2026-12-17):** the 2026-11-19 GPU serving rows
+> labelled SDPA actually ran eager attention because `bench_serving` did not rebuild the
+> model with the requested backend. They are not valid evidence for the old "HF 1.91x
+> faster" claim. Core attention/KV/scheduler GPU experiments are unaffected. See
+> [errata](docs/experiments/errata-2026-12-17-serving-backend.md). The corrected,
+> clean 2026-12-21 results are below.
 
 **Corrected P0/P1/P2 GPU validation (2026-12-21, RTX 4090 D)**: after fixing the
 serving backend-selection bug, the engine with `triton_paged + CUDA graph` is **3.24x
@@ -169,8 +171,11 @@ tables are shared and RoPE application uses a strided Triton kernel; CUDA RMSNor
 fused `F.rms_norm`; SwiGLU (`silu(gate)*up`) is a fused Triton kernel; graph-state
 reference cycle is fixed. Final clean 5-repeat Qwen2 serving: graph fixed **188.8 ms**
 (4.89x faster than HF 924.0), mixed **215.7 ms** (4.38x faster than HF 944.1); graph
-GPU work is **2.483 ms/decode step** by CUDA-event timing. GPU tests: 26 passed. See
-the corrected report for all steps.
+GPU work is **2.483 ms/decode step** by CUDA-event timing. GPU tests: 26 passed at the validated commit. A local, opt-in experimental
+`ModelConfig.fused_add_rmsnorm` path (CUDA residual-add + RMSNorm Triton kernel,
+`--fused-add-rmsnorm`) now adds a 27th GPU parity test and is awaiting GPU
+validation; it is **off by default** and does not change the measured numbers. See
+the corrected report and `docs/project-introduction.md`.
 
 ## 5. Reproduce
 

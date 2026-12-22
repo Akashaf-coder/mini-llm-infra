@@ -198,6 +198,7 @@ def load_checkpoint(
     device: str = "cpu",
     dtype: torch.dtype | None = None,
     attention_backend: str = "eager",
+    fused_add_rmsnorm: bool = False,
 ):
     """Load a local Qwen2 checkpoint into an engine model.
 
@@ -214,6 +215,8 @@ def load_checkpoint(
             f"{adapter.supported_architectures}"
         )
     config = adapter.config_from_hf(hf_config)
+    if fused_add_rmsnorm:
+        config = config.replace(fused_add_rmsnorm=True)
     model = adapter.build_model(config, device=device, dtype=dtype, attention_backend=attention_backend)
 
     import json
