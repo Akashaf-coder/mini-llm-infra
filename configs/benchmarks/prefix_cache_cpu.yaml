@@ -1,0 +1,12 @@
+benchmark: prefix_cache
+args:
+  device: cpu
+  config: configs/tiny.yaml
+  num-requests: 2
+  shared-prefix-len: 32
+  suffix-len: 8
+  output-len: 4
+  block-size: 8
+  attention-backend: eager
+  repeat: 1
+  experiment-name: prefix_cache_cpu_smoke

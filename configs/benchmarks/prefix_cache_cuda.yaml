@@ -1,0 +1,13 @@
+benchmark: prefix_cache
+args:
+  device: cuda
+  hf-path: models/Qwen2-0.5B
+  num-requests: 8
+  shared-prefix-len: 256
+  suffix-len: 32
+  output-len: 32
+  block-size: 16
+  attention-backend: triton_paged
+  cuda-graph: true
+  repeat: 5
+  experiment-name: prefix_cache_qwen2_shared256

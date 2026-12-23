@@ -91,7 +91,7 @@ request queue
   大 budget baseline 慢约 1.63×。
 - recompute preemption 在 KV 压力下能完成请求（65 次抢占、0 starved），但比
   充足 KV baseline 慢约 3.19×；没有 swap。
-- 新增（本地 2026-12-23，opt-in）：block-level prefix cache（完整 block、链式 hash、引用计数、LRU 淘汰；GPU benchmark 待做）。
+- 新增（本地 2026-12-23，opt-in）：block-level prefix cache（完整 block、链式 hash、引用计数、LRU 淘汰）；含 CPU smoke benchmark，GPU shared-prefix benchmark 待做。
 - 未实现：multi-GPU、quantization、HTTP serving、speculative decoding。
 
 ## 下一步

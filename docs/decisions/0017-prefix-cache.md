@@ -35,5 +35,7 @@ GPU benchmark pending.
 ## Limits / next
 - Only full blocks are cached; no partial-block copy-on-write. No cross-layer
   content verification beyond hash chain.
-- No CPU benchmark/GPU serving benchmark yet. Next: shared-system-prompt benchmark
-  with prefix on/off on 4090 D, then verify hits/tokens/TTFT and memory accounting.
+- Added `benchmarks/bench_prefix_cache.py` (shared system prompt, cache off vs on) and
+  `configs/benchmarks/prefix_cache_{cpu,cuda}.yaml`; CPU smoke shows prefix_hits=2,
+  reused=64 tokens and output parity for a tiny config. GPU shared-prefix benchmark
+  is pending.
