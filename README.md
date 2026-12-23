@@ -177,6 +177,8 @@ mixed 220.8→218.6 ms (~1–2%, within noise; graph GPU 2.366→2.357 ms/step).
 **off by default** because the gain is small. See
 [`docs/experiments/fused-add-rmsnorm-gpu-2026-12-23.md`](docs/experiments/fused-add-rmsnorm-gpu-2026-12-23.md).
 
+**Prefix cache (opt-in, 2026-12-23)**: block-level shared prompt cache with refcounted blocks and LRU eviction; GPU shared-prefix benchmark (Qwen2-0.5B, 8 requests, 256-token shared prefix) reduced TTFT 157.5 → 16.7 ms and wall 378.4 → 150.5 ms (fp16, 5 repeats). fp32 token parity passes; fp16 may diverge across prefill shapes. See [prefix cache GPU report](docs/experiments/prefix-cache-gpu-2026-12-23.md).
+
 ## 5. Reproduce
 
 ```bash

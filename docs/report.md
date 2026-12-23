@@ -315,3 +315,8 @@ Fused Triton SwiGLU (one launch for silu*up on the fused gate/up projection) bri
 ## Fused add+RMSNorm GPU validation (2026-12-23)
 
 Opt-in fused residual-add+RMSNorm passes 27 GPU tests; clean same-run A/B fixed 194.4 -> 191.0 ms, mixed 220.8 -> 218.6 ms (~1–2%, within noise; graph GPU 2.366 -> 2.357 ms/step). Still off by default. See experiments/fused-add-rmsnorm-gpu-2026-12-23.md.
+
+
+## Prefix cache GPU validation (2026-12-23)
+
+Opt-in block-level prefix cache reduces Qwen2-0.5B shared-prefix TTFT from 157.5 to 16.7 ms and wall from 378.4 to 150.5 ms (fp16, 8 requests, 256-token shared prefix, 5 repeats). fp32 parity passes; fp16 exact token parity differs due to changed prefill shapes and is recorded as a caveat. See experiments/prefix-cache-gpu-2026-12-23.md.

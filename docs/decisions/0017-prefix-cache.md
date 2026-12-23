@@ -1,7 +1,6 @@
 # 0017 — block-level prefix cache (local implementation, CPU-tested)
 
-**Status**: implemented 2026-12-23, opt-in (`enable_prefix_cache=False` by default);
-GPU benchmark pending.
+**Status**: implemented 2026-12-23, opt-in (`enable_prefix_cache=False` by default); GPU benchmark completed 2026-12-23.
 
 ## Decision
 - `PrefixCache` stores complete blocks keyed by a cryptographic hash of the parent
@@ -35,7 +34,10 @@ GPU benchmark pending.
 ## Limits / next
 - Only full blocks are cached; no partial-block copy-on-write. No cross-layer
   content verification beyond hash chain.
-- Added `benchmarks/bench_prefix_cache.py` (shared system prompt, cache off vs on) and
-  `configs/benchmarks/prefix_cache_{cpu,cuda}.yaml`; CPU smoke shows prefix_hits=2,
-  reused=64 tokens and output parity for a tiny config. GPU shared-prefix benchmark
-  is pending.
+- Added `benchmarks/bench_prefix_cache.py` and CPU/CUDA configs. GPU 5-repeat run on
+  Qwen2-0.5B: wall 378.4 -> 150.5 ms, TTFT 157.5 -> 16.7 ms, 8 hits / 2048 reused
+  tokens per repeat. fp32 output parity passes; fp16 exact token parity mismatches
+  due to changed prefill shapes (documented as a caveat, not a cache corruption proof).
+
+
+See the GPU validation report: `docs/experiments/prefix-cache-gpu-2026-12-23.md`.

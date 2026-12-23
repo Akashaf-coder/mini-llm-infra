@@ -91,7 +91,7 @@ request queue
   大 budget baseline 慢约 1.63×。
 - recompute preemption 在 KV 压力下能完成请求（65 次抢占、0 starved），但比
   充足 KV baseline 慢约 3.19×；没有 swap。
-- 新增（本地 2026-12-23，opt-in）：block-level prefix cache（完整 block、链式 hash、引用计数、LRU 淘汰）；含 CPU smoke benchmark，GPU shared-prefix benchmark 待做。
+- 新增（本地 2026-12-23，opt-in）：block-level prefix cache（完整 block、链式 hash、引用计数、LRU 淘汰）；GPU shared-prefix benchmark 已完成：TTFT 157.5 → 16.7 ms，wall 378.4 → 150.5 ms（fp16，5-repeat）；fp32 parity 通过，fp16 跨 prefill 形状可能有 token 数値差异。
 - 未实现：multi-GPU、quantization、HTTP serving、speculative decoding。
 
 ## 下一步
@@ -130,3 +130,6 @@ GPU / Qwen2 命令和完整结果见 [README](../README.md)、
 
 
 GPU 验证细节: [fused-add-rmsnorm-gpu-2026-12-23.md](experiments/fused-add-rmsnorm-gpu-2026-12-23.md)。
+
+
+Prefix cache GPU 验证: [prefix-cache-gpu-2026-12-23.md](experiments/prefix-cache-gpu-2026-12-23.md)。
