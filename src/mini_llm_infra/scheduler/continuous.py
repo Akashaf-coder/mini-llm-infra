@@ -24,6 +24,7 @@ import torch
 
 from mini_llm_infra.cache.allocator import BlockAllocator
 from mini_llm_infra.cache.block_table import BlockTable
+from mini_llm_infra.cache.prefix_cache import PrefixCache
 from mini_llm_infra.config import CacheConfig, SchedulerConfig
 from mini_llm_infra.request import Request, RequestStatus
 from mini_llm_infra.scheduler.base import (
@@ -72,6 +73,15 @@ class ContinuousScheduler(BaseScheduler):
         self.device = torch.device(device)
         self.chunked_prefill = bool(getattr(config, "chunked_prefill", False))
         self.enable_preemption = bool(getattr(config, "enable_preemption", False))
+        self.enable_prefix_cache = bool(getattr(config, "enable_prefix_cache", False))
+        if self.enable_prefix_cache and cache_config.backend != "paged":
+            raise ValueError("enable_prefix_cache requires the paged cache backend")
+        capacity = getattr(config, "prefix_cache_blocks", None)
+        if self.enable_prefix_cache:
+            capacity = capacity if capacity is not None else max(1, cache_config.num_blocks // 2)
+            self.prefix_cache: PrefixCache | None = PrefixCache(cache_config.block_size, allocator, capacity)
+        else:
+            self.prefix_cache = None
         self.waiting: deque[Request] = deque()
         self.running: list[Request] = []
         self.step_index = 0
@@ -85,6 +95,11 @@ class ContinuousScheduler(BaseScheduler):
             "decode_steps": 0,
             "prefill_steps": 0,
             "preemptions": 0,
+            "prefix_hits": 0,
+            "prefix_tokens_reused": 0,
+            "prefix_blocks_reused": 0,
+            "prefix_blocks_inserted": 0,
+            "prefix_evictions": 0,
         }
         self._preempted_this_step: set[str] = set()
         self._stalled_this_step = 0
@@ -125,6 +140,10 @@ class ContinuousScheduler(BaseScheduler):
 
         self._stalled_this_step = 0
         self._preempted_this_step = set()
+        if self.prefix_cache is not None:
+            for request in list(self.running):
+                if request.prefill_tokens_done >= request.num_prompt_tokens:
+                    self._maybe_cache_prefix(request)
         budget = self._plan_decode(budget, decode_entries)
         # A static batch is formed once and pinned; serial allows one request total.
         can_admit = not (self.mode in ("serial", "static") and any(not r.is_finished for r in self.running))
@@ -240,39 +259,66 @@ class ContinuousScheduler(BaseScheduler):
             if request.request_id in self._preempted_this_step:
                 break
             prompt_len = request.num_prompt_tokens
+            prefix_blocks: list[int] = []
+            matched_tokens = 0
+            if self.prefix_cache is not None:
+                prefix_blocks, matched_tokens = self.prefix_cache.lookup(request.prompt_token_ids)
+                # Leave at least one prompt token to compute logits from; never
+                # reuse a partial final block.
+                max_match = ((prompt_len - 1) // self.cache_config.block_size) * self.cache_config.block_size
+                matched_tokens = min(matched_tokens, max_match)
+                prefix_blocks = prefix_blocks[: matched_tokens // self.cache_config.block_size]
+            remaining_prompt = prompt_len - matched_tokens
             if self.chunked_prefill:
                 if budget < 1:
                     self.stats["admission_blocked_budget"] += 1
                     break
-                chunk_len = min(prompt_len, budget)
+                chunk_len = min(remaining_prompt, budget)
             else:
-                if prompt_len > budget:
+                if remaining_prompt > budget:
                     self.stats["admission_blocked_budget"] += 1
                     break
-                chunk_len = prompt_len
-            if not self._can_reserve(prompt_len):
+                chunk_len = remaining_prompt
+            needed_blocks = self._blocks_for(prompt_len) - len(prefix_blocks)
+            if self.allocator.num_free_blocks < needed_blocks:
                 self.stats["admission_blocked_blocks"] += 1
                 logger.debug(
-                    "admission blocked for %s: needs %d blocks, %d free",
+                    "admission blocked for %s: needs %d new blocks, %d free",
                     request.request_id,
-                    self._blocks_for(prompt_len),
+                    needed_blocks,
                     self.allocator.num_free_blocks,
                 )
                 break
 
-            block_table = self._make_block_table(request)
+            block_table = self._make_block_table(request, prefix_blocks=prefix_blocks)
             request.block_table = block_table
-            block_table.append_slots(prompt_len)  # reserve the full prompt up front
-            slots = block_table.slots_for(0, chunk_len)
+            block_table.append_slots(prompt_len - matched_tokens)  # reserve the suffix now
+            slots = block_table.slots_for(matched_tokens, matched_tokens + chunk_len)
             self.waiting.popleft()
             request.mark_running()
-            request.prefill_tokens_done = chunk_len
+            request.prefill_tokens_done = matched_tokens + chunk_len
             request.num_prefill_steps += 1
             self.running.append(request)
             self.stats["admissions"] += 1
+            if matched_tokens:
+                self.stats["prefix_hits"] += 1
+                self.stats["prefix_tokens_reused"] += matched_tokens
+                self.stats["prefix_blocks_reused"] += len(prefix_blocks)
             entries.append((request, slots))
             budget -= chunk_len
         return budget
+
+    def _maybe_cache_prefix(self, request: Request) -> None:
+        """Publish completed prompt blocks of a request (called after its forward)."""
+        if self.prefix_cache is None or request.prefix_cache_registered:
+            return
+        if request.block_table is None or request.prefill_tokens_done < request.num_prompt_tokens:
+            return
+        before = self.prefix_cache.stats["evictions"]
+        inserted = self.prefix_cache.insert(request.prompt_token_ids, request.block_table)
+        self.stats["prefix_blocks_inserted"] += inserted
+        self.stats["prefix_evictions"] += self.prefix_cache.stats["evictions"] - before
+        request.prefix_cache_registered = True
 
     def _preempt_one(self, current: Request, entries: list[tuple[Request, torch.Tensor]]) -> bool:
         """Evict one running request (recompute policy) to make room for decode.
@@ -308,10 +354,7 @@ class ContinuousScheduler(BaseScheduler):
             return self._max_blocks
         return math.ceil(num_tokens / self.cache_config.block_size)
 
-    def _can_reserve(self, prompt_len: int) -> bool:
-        return self.allocator.num_free_blocks >= self._blocks_for(prompt_len)
-
-    def _make_block_table(self, request: Request) -> BlockTable:
+    def _make_block_table(self, request: Request, *, prefix_blocks: list[int] | None = None) -> BlockTable:
         if self._reserve_tokens is not None:
             return BlockTable(
                 request.request_id,
@@ -325,6 +368,7 @@ class ContinuousScheduler(BaseScheduler):
             self.cache_config.block_size,
             self.allocator,
             capacity_blocks=min(self.cache_config.num_blocks, self._max_blocks),
+            prefix_blocks=prefix_blocks,
         )
 
     def _build_plan(self, phase: str, entries: list[tuple[Request, torch.Tensor]]) -> BatchPlan:
@@ -363,6 +407,8 @@ class ContinuousScheduler(BaseScheduler):
     # -- completion -------------------------------------------------------
     def finish_request(self, request: Request, now: float = 0.0) -> None:  # noqa: ARG002 - interface parity
         """Release KV blocks for a finished request and drop it from the running set."""
+        if self.prefix_cache is not None:
+            self._maybe_cache_prefix(request)
         if request.block_table is not None:
             request.block_table.check_invariants()
             request.block_table.release()
@@ -408,6 +454,8 @@ class ContinuousScheduler(BaseScheduler):
         self.running.clear()
         self._preempted_this_step.clear()
         self.step_index = 0
+        if self.prefix_cache is not None:
+            self.prefix_cache.reset()
         self.allocator.reset()
         for key in self.stats:
             self.stats[key] = 0

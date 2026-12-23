@@ -20,7 +20,7 @@ now validated on an RTX 4090 D; see docs/experiments/p0-p1-p2-gpu-validation.md:
 |---|---|---|
 | ~~Chunked prefill~~ | implemented opt-in; GPU validated | `BatchPlan.token_starts` |
 | ~~Batched uncached baseline~~ | implemented (`bench_batch_kv.py`); GPU validated | `generate_greedy_batch_no_cache` |
-| Prefix cache | sharing complicates block ownership | content hashing, refcounted blocks, COW |
+| ~~Prefix cache (full blocks only)~~ | implemented opt-in; GPU benchmark pending | `enable_prefix_cache`, `cache/prefix_cache.py`; no partial-block COW |
 | ~~Preemption (recompute only)~~ | implemented opt-in; GPU validated; no swap | `enable_preemption` |
 | Speculative decoding | needs a draft model and rollback | KV rollback, acceptance accounting |
 | Chunked/paged attention kernel | decode direct-block-read kernel implemented as `triton_paged`; prefill still gathers | varlen prefill kernel reading pages directly |

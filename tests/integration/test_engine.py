@@ -24,6 +24,8 @@ def _engine(
     max_stalled_steps: int = 4,
     chunked_prefill: bool = False,
     enable_preemption: bool = False,
+    enable_prefix_cache: bool = False,
+    prefix_cache_blocks: int | None = None,
 ) -> InferenceEngine:
     if backend == "contiguous":
         cache_config = CacheConfig(
@@ -49,6 +51,8 @@ def _engine(
         max_num_batched_tokens=max_num_batched_tokens,
         chunked_prefill=chunked_prefill,
         enable_preemption=enable_preemption,
+        enable_prefix_cache=enable_prefix_cache,
+        prefix_cache_blocks=prefix_cache_blocks,
     )
     return InferenceEngine.from_config(
         model_config,
@@ -299,3 +303,47 @@ def test_preemption_engine_completes_and_matches_greedy_baseline(
     actual = {out.request_id: out.output_token_ids for out in preempting.generate(requests)}
     assert actual == expected
     assert preempting.scheduler.stats["preemptions"] >= 1
+
+
+def test_prefix_cache_reuses_prompt_and_matches_expected_output(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    prompt = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    params = SamplingParams(max_new_tokens=3)
+    baseline = _engine(tiny_config, tiny_model, num_blocks=24, max_num_seqs=2, max_num_batched_tokens=64)
+    expected = {
+        out.request_id: out.output_token_ids
+        for out in baseline.generate(
+            [
+                GenerateRequest(prompt=prompt, sampling_params=params, request_id="a"),
+                GenerateRequest(prompt=prompt, sampling_params=params, request_id="b"),
+            ]
+        )
+    }
+
+    prefixed = _engine(
+        tiny_config,
+        tiny_model,
+        num_blocks=24,
+        max_num_seqs=2,
+        max_num_batched_tokens=64,
+        enable_prefix_cache=True,
+        prefix_cache_blocks=4,
+    )
+    prefixed.add_request(prompt, params, "a")
+    prefixed.step()  # prefill a (no cache entry exists yet)
+    first_block = prefixed.request("a").block_table.physical_block_ids[0]  # type: ignore[union-attr]
+
+    prefixed.add_request(prompt, params, "b")
+    prefixed.step()  # register a's prompt blocks; b reuses the matched prefix
+    second = prefixed.request("b")
+    assert second.block_table is not None
+    assert second.block_table.physical_block_ids[0] == first_block
+    assert prefixed.scheduler.stats["prefix_hits"] == 1
+    assert prefixed.scheduler.stats["prefix_tokens_reused"] == 8
+    assert prefixed.scheduler.stats["prefix_blocks_reused"] == 2
+
+    while prefixed.has_unfinished_requests():
+        prefixed.step()
+    actual = {rid: out.output_token_ids for rid, out in prefixed.outputs().items()}
+    assert actual == expected

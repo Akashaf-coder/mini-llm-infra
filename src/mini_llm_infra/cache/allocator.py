@@ -39,6 +39,7 @@ class BlockAllocator:
         self._free: list[int] = list(range(num_blocks))
         self._allocated: set[int] = set()
         self._owner: dict[int, str] = {}
+        self._refcounts: dict[int, int] = {}
         # Statistics for experiments: how many allocation attempts failed.
         self.failed_allocations = 0
         self.failed_allocation_requests = 0
@@ -91,7 +92,63 @@ class BlockAllocator:
         for block_id in block_ids:
             self._allocated.add(block_id)
             self._owner[block_id] = owner if owner is not None else ""
+            self._refcounts[block_id] = 1
         return block_ids
+
+    def refcount(self, block_id: int) -> int:
+        """Number of live references to an allocated block (0 if free)."""
+        if block_id < 0 or block_id >= self._num_blocks:
+            raise ValueError(f"block id {block_id} out of range [0, {self._num_blocks})")
+        return self._refcounts.get(block_id, 0)
+
+    def retain(self, block_ids: list[int], owner: str | None = None) -> None:
+        """Add one reference to each already-allocated block (prefix sharing)."""
+        if owner is not None:
+            for block_id in block_ids:
+                existing = self._owner.get(block_id)
+                if existing not in ("", owner):
+                    raise ValueError(f"block {block_id} is owned by {existing!r}, cannot retain as {owner!r}")
+        seen: set[int] = set()
+        for block_id in block_ids:
+            if not isinstance(block_id, int):
+                raise TypeError(f"block ids must be ints, got {type(block_id).__name__}")
+            if block_id < 0 or block_id >= self._num_blocks:
+                raise ValueError(f"block id {block_id} out of range [0, {self._num_blocks})")
+            if block_id in seen:
+                raise ValueError(f"block id {block_id} listed twice in one retain() call")
+            seen.add(block_id)
+            if block_id not in self._allocated:
+                raise ValueError(f"cannot retain free block {block_id}")
+        for block_id in block_ids:
+            self._refcounts[block_id] += 1
+
+    def release(self, block_ids: list[int]) -> None:
+        """Drop one reference per block; free only when the count reaches zero.
+
+        Unlike :meth:`free`, this is the reference-counted path used by shared
+        prefix-cache blocks.  Direct cache API callers keep the stricter
+        ``free(owner=...)`` semantics.
+        """
+        seen: set[int] = set()
+        for block_id in block_ids:
+            if not isinstance(block_id, int):
+                raise TypeError(f"block ids must be ints, got {type(block_id).__name__}")
+            if block_id < 0 or block_id >= self._num_blocks:
+                raise ValueError(f"block id {block_id} out of range [0, {self._num_blocks})")
+            if block_id in seen:
+                raise ValueError(f"block id {block_id} listed twice in one release() call")
+            seen.add(block_id)
+            if block_id not in self._allocated:
+                raise ValueError(f"double release of block {block_id}")
+        for block_id in block_ids:
+            remaining = self._refcounts[block_id] - 1
+            if remaining > 0:
+                self._refcounts[block_id] = remaining
+            else:
+                self._allocated.discard(block_id)
+                self._owner.pop(block_id, None)
+                self._refcounts.pop(block_id, None)
+                heapq.heappush(self._free, block_id)
 
     def free(self, block_ids: list[int], owner: str | None = None) -> None:
         """Return blocks to the pool.
@@ -115,8 +172,15 @@ class BlockAllocator:
             if owner is not None and expected_owner not in ("", owner):
                 raise ValueError(f"block {block_id} is owned by {expected_owner!r}, cannot free as {owner!r}")
         for block_id in block_ids:
+            if self._refcounts.get(block_id, 0) != 1:
+                raise ValueError(
+                    f"block {block_id} is shared (refcount={self._refcounts.get(block_id)}); "
+                    "use release() for the reference-counted path"
+                )
+        for block_id in block_ids:
             self._allocated.discard(block_id)
             self._owner.pop(block_id, None)
+            self._refcounts.pop(block_id, None)
             heapq.heappush(self._free, block_id)
 
     def reset(self) -> None:
@@ -124,6 +188,7 @@ class BlockAllocator:
         self._free = list(range(self._num_blocks))
         self._allocated.clear()
         self._owner.clear()
+        self._refcounts.clear()
         self.failed_allocations = 0
         self.failed_allocation_requests = 0
 
@@ -140,6 +205,10 @@ class BlockAllocator:
             )
         if sorted(self._free + list(self._allocated)) != list(range(self._num_blocks)):
             raise AssertionError("free + allocated does not partition the block space")
+        if set(self._refcounts) != self._allocated:
+            raise AssertionError("refcount table does not cover exactly the allocated blocks")
+        if any(count < 1 for count in self._refcounts.values()):
+            raise AssertionError("allocated block has non-positive refcount")
 
     def __repr__(self) -> str:
         return (
@@ -179,6 +248,7 @@ class ContiguousBlockAllocator(BlockAllocator):
             self._free.remove(block_id)
             self._allocated.add(block_id)
             self._owner[block_id] = owner if owner is not None else ""
+            self._refcounts[block_id] = 1
         return block_ids
 
     @staticmethod

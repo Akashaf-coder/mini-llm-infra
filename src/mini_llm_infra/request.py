@@ -117,6 +117,7 @@ class Request:
     stalled_steps: int = 0
     error: str | None = None
     prefill_tokens_done: int = 0
+    prefix_cache_registered: bool = False
 
     def __post_init__(self) -> None:
         if not self.request_id:
@@ -211,6 +212,7 @@ class Request:
         self.output_token_ids.clear()
         self.token_times.clear()
         self.prefill_tokens_done = 0
+        self.prefix_cache_registered = False
         self.num_prefill_steps = 0
         self.num_decode_steps = 0
         self.stalled_steps = 0

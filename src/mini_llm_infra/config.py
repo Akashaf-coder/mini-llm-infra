@@ -257,6 +257,8 @@ class SchedulerConfig:
     policy: SchedulingPolicy = "fcfs"
     chunked_prefill: bool = False
     enable_preemption: bool = False
+    enable_prefix_cache: bool = False
+    prefix_cache_blocks: int | None = None
 
     def __post_init__(self) -> None:
         _check_positive_int("max_num_seqs", self.max_num_seqs)
@@ -265,6 +267,8 @@ class SchedulerConfig:
             self.policy in get_args(SchedulingPolicy),
             f"scheduler policy must be one of {get_args(SchedulingPolicy)}, got {self.policy!r}",
         )
+        if self.prefix_cache_blocks is not None and self.prefix_cache_blocks < 0:
+            raise ValueError(f"prefix_cache_blocks must be non-negative, got {self.prefix_cache_blocks}")
 
     def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}

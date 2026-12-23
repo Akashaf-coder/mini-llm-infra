@@ -91,7 +91,8 @@ request queue
   大 budget baseline 慢约 1.63×。
 - recompute preemption 在 KV 压力下能完成请求（65 次抢占、0 starved），但比
   充足 KV baseline 慢约 3.19×；没有 swap。
-- 未实现：prefix cache、multi-GPU、quantization、HTTP serving、speculative decoding。
+- 新增（本地 2026-12-23，opt-in）：block-level prefix cache（完整 block、链式 hash、引用计数、LRU 淘汰；GPU benchmark 待做）。
+- 未实现：multi-GPU、quantization、HTTP serving、speculative decoding。
 
 ## 下一步
 
@@ -113,8 +114,7 @@ request queue
 1. 在 GPU 上跑 `pytest -m gpu -q` 和 `--fused-add-rmsnorm` 的 serving/profile 对比。
 2. 如果有效，把 flag 提升为默认或成为配置项，并更新实验报告。
 3. 继续考虑 RMSNorm+residual 的跨层融合、attention/prefill 的进一步 kernel 融合。
-4. 功能方向候选：prefix cache（共享 prompt 前缀）、BF16 parity、HTTP server、
-   vLLM/SGLang 对照；这些都不应混在同一个性能实验里。
+4. 下一功能：为刚实现的 prefix cache 跑 shared-system-prompt benchmark；再考虑 BF16 parity、HTTP server、vLLM/SGLang 对照。
 
 ## 快速开始
 

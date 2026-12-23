@@ -40,6 +40,7 @@ class BlockTable:
         allocator: BlockAllocator,
         capacity_blocks: int | None = None,
         preallocate_blocks: int = 0,
+        prefix_blocks: list[int] | None = None,
     ) -> None:
         if block_size <= 0:
             raise ValueError(f"block_size must be positive, got {block_size}")
@@ -50,6 +51,22 @@ class BlockTable:
         self.physical_block_ids: list[int] = []
         self.num_tokens = 0
         self._released = False
+        if prefix_blocks:
+            if preallocate_blocks:
+                raise ValueError("prefix_blocks and preallocate_blocks cannot be combined")
+            if len(prefix_blocks) > self.capacity_blocks:
+                raise ValueError(
+                    f"prefix_blocks={len(prefix_blocks)} exceeds capacity_blocks={self.capacity_blocks}"
+                )
+            if len(set(prefix_blocks)) != len(prefix_blocks):
+                raise ValueError("prefix_blocks contains duplicate block ids")
+            for block_id in prefix_blocks:
+                if self.allocator.refcount(block_id) <= 0:
+                    raise ValueError(f"prefix block {block_id} is not allocated")
+            # A table owns one reference; the prefix cache owns another.
+            self.allocator.retain(prefix_blocks, owner=None)
+            self.physical_block_ids = list(prefix_blocks)
+            self.num_tokens = len(prefix_blocks) * block_size
         # Contiguous storage must reserve the full region up-front.
         self.preallocated = preallocate_blocks > 0
         if preallocate_blocks:
@@ -158,7 +175,7 @@ class BlockTable:
         keep_blocks = self.blocks_needed(num_tokens)
         dropped = self.physical_block_ids[keep_blocks:]
         if dropped:
-            self.allocator.free(dropped, owner=self.request_id)
+            self.allocator.release(dropped)
             self.physical_block_ids = self.physical_block_ids[:keep_blocks]
         self.num_tokens = num_tokens
 
@@ -168,7 +185,7 @@ class BlockTable:
         if self._released:
             return
         if self.physical_block_ids:
-            self.allocator.free(self.physical_block_ids, owner=self.request_id)
+            self.allocator.release(self.physical_block_ids)
         self.physical_block_ids = []
         self.num_tokens = 0
         self._released = True
