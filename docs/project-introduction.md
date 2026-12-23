@@ -42,7 +42,7 @@ request queue
 
 ### 正确性
 
-- CPU / MPS：**263 tests**（当前代码）+ 27 个 GPU-marked tests。
+- CPU / MPS：**271 tests**（当前代码）+ 27 个 GPU-marked tests。
 - Qwen2-0.5B CPU fp32 对 HF：`max |Δlogit| = 0.0`，greedy token 一致。
 - cache parity、paged vs contiguous、ragged batch、CUDA Graph parity、Triton kernel
   parity 均有独立测试。

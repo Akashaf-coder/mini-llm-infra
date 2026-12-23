@@ -26,7 +26,7 @@ GPU data: `results/2026-11-19/`.
 | Ops | env fingerprint, model download, benchmark dispatcher, plotting, table extraction, profiler, cloud bootstrap | `scripts/` |
 
 Code: 5.5 k lines `src/`, 2.7 k lines tests, 2.6 k lines benchmarks/scripts.
-Tests: **268 CPU/MPS + 27 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
+Tests: **271 CPU/MPS + 27 CUDA-marked**, `pytest -m "not gpu"` green. The Triton
 kernel's addressing is verified on CPU by a stride-accurate simulation
 (`tests/unit/test_triton_kernel_logic.py`); the kernel itself needs CUDA.
 

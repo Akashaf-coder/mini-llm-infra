@@ -32,7 +32,7 @@ CUDA host via one bootstrap script.
 
 ```bash
 uv sync --extra dev                             # Python 3.12 + deps from uv.lock
-uv run pytest -m "not gpu" -q                   # 268 CPU/MPS tests
+uv run pytest -m "not gpu" -q                   # 271 CPU/MPS tests
 uv run python examples/generate_tiny.py         # tiny model, greedy generation
 ```
 

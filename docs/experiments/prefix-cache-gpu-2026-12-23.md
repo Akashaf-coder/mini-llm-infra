@@ -51,3 +51,20 @@ fp32 when exact token parity is required, or record fp16 parity separately.
 
 Raw: `results/2026-12-23/prefix_cache_qwen2_shared256/` and
 `results/2026-12-23/prefix_cache_qwen2_fp32_parity/`.
+
+
+## fp16 divergence diagnostic (2026-12-24)
+
+To distinguish numeric divergence from corrupt cache contents, the same fp16
+Qwen2-0.5B prompt was prefilled once with the full prompt and once with the prefix
+cache (256 cached tokens + 32 suffix tokens), capturing the first sampled logits:
+
+- max absolute logit difference: **0.013671875**
+- mean absolute logit difference: **0.0021437**
+- argmax: same token for both paths (top-5 tokens identical)
+- fp32 full-size run: exact output token parity passes
+
+The cached KV reads reproduce the logits closely; the difference is consistent with
+a changed prefill attention reduction order in fp16. Across 32 greedy tokens, tiny
+logit differences can cross a near tie and change one token. This remains a caveat,
+not a claim of fp16 token identity; for exact parity use fp32.

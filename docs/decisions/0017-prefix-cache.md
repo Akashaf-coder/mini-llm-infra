@@ -29,7 +29,8 @@
 - `tests/integration/test_engine.py::test_prefix_cache_reuses_prompt_and_matches_expected_output`:
   two requests with the same prompt share the same physical prefix block, report
   hit/reuse stats, and produce token-identical outputs to the no-prefix baseline.
-- Full CPU suite: **268 passed**; ruff/mypy clean.
+- Full CPU suite: **271 passed**; ruff/mypy clean (includes chunked-prefill prefix
+  reuse parity, engine.reset cleanup/refcount checks, and scheduler eviction).
 
 ## Limits / next
 - Only full blocks are cached; no partial-block copy-on-write. No cross-layer
@@ -37,7 +38,8 @@
 - Added `benchmarks/bench_prefix_cache.py` and CPU/CUDA configs. GPU 5-repeat run on
   Qwen2-0.5B: wall 378.4 -> 150.5 ms, TTFT 157.5 -> 16.7 ms, 8 hits / 2048 reused
   tokens per repeat. fp32 output parity passes; fp16 exact token parity mismatches
-  due to changed prefill shapes (documented as a caveat, not a cache corruption proof).
+  due to changed prefill shapes; a logits diagnostic showed max |Δlogit| 0.0137 with
+  same argmax, and fp32 token parity is exact.
 
 
 See the GPU validation report: `docs/experiments/prefix-cache-gpu-2026-12-23.md`.

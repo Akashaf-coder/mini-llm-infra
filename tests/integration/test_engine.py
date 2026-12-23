@@ -347,3 +347,60 @@ def test_prefix_cache_reuses_prompt_and_matches_expected_output(
         prefixed.step()
     actual = {rid: out.output_token_ids for rid, out in prefixed.outputs().items()}
     assert actual == expected
+
+
+def test_prefix_cache_chunked_prefill_reuses_prefix_and_matches(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    prompt = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    params = SamplingParams(max_new_tokens=2)
+    baseline = _engine(
+        tiny_config, tiny_model, num_blocks=24, max_num_seqs=1, max_num_batched_tokens=4, chunked_prefill=True
+    )
+    expected = baseline.generate([GenerateRequest(prompt=prompt, sampling_params=params, request_id="warm")])[
+        0
+    ].output_token_ids
+
+    prefixed = _engine(
+        tiny_config,
+        tiny_model,
+        num_blocks=24,
+        max_num_seqs=1,
+        max_num_batched_tokens=4,
+        chunked_prefill=True,
+        enable_prefix_cache=True,
+        prefix_cache_blocks=3,
+    )
+    prefixed.add_request(prompt, params, "warm")
+    while prefixed.has_unfinished_requests():
+        prefixed.step()
+    prefixed.add_request(prompt, params, "b")
+    while prefixed.has_unfinished_requests():
+        prefixed.step()
+    assert prefixed.scheduler.stats["prefix_hits"] == 1
+    assert prefixed.scheduler.stats["prefix_tokens_reused"] == 8
+    assert prefixed.outputs()["b"].output_token_ids == expected
+
+
+def test_prefix_cache_reset_clears_entries_and_refcounts(
+    tiny_model: CausalLMModel, tiny_config: ModelConfig
+) -> None:
+    engine = _engine(
+        tiny_config,
+        tiny_model,
+        num_blocks=24,
+        max_num_seqs=2,
+        max_num_batched_tokens=64,
+        enable_prefix_cache=True,
+        prefix_cache_blocks=4,
+    )
+    engine.generate(
+        [GenerateRequest(prompt=[1, 2, 3, 4, 5, 6, 7, 8], sampling_params=SamplingParams(max_new_tokens=1))]
+    )
+    assert engine.scheduler.prefix_cache is not None
+    assert engine.scheduler.prefix_cache.num_cached_blocks == 2
+    engine.reset()
+    assert engine.scheduler.prefix_cache.num_cached_blocks == 0
+    assert engine.scheduler.allocator.num_used_blocks == 0
+    assert engine.scheduler.allocator.num_free_blocks == 24
+    engine.scheduler.allocator.check_invariants()

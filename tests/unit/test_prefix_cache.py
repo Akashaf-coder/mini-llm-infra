@@ -116,3 +116,42 @@ def test_prefix_cache_is_disabled_by_default_and_requires_paged_backend() -> Non
     bad_config = SchedulerConfig(max_num_seqs=2, max_num_batched_tokens=16, enable_prefix_cache=True)
     with pytest.raises(ValueError, match="paged"):
         ContinuousScheduler(bad_config, bad, BlockAllocator(8))
+
+
+def test_scheduler_prefix_cache_eviction_releases_old_blocks() -> None:
+    cache_config = CacheConfig(
+        block_size=4, num_blocks=12, dtype=torch.float32, backend="paged", device="cpu"
+    )
+    config = SchedulerConfig(
+        max_num_seqs=1,
+        max_num_batched_tokens=16,
+        enable_prefix_cache=True,
+        prefix_cache_blocks=1,
+    )
+    scheduler = ContinuousScheduler(config, cache_config, BlockAllocator(12))
+    first = Request(
+        request_id="a",
+        prompt_token_ids=[1, 2, 3, 4, 5, 6, 7, 8],
+        sampling_params=SamplingParams(max_new_tokens=1),
+    )
+    scheduler.add_request(first)
+    out = scheduler.schedule()
+    assert out.prefill is not None
+    scheduler.finish_request(first)  # publishes one leaf, then releases request refs
+    assert scheduler.prefix_cache is not None
+    assert scheduler.prefix_cache.num_cached_blocks == 1
+    assert scheduler.stats["prefix_blocks_inserted"] == 1
+
+    second = Request(
+        request_id="b",
+        prompt_token_ids=[9, 10, 11, 12, 13, 14, 15, 16],
+        sampling_params=SamplingParams(max_new_tokens=1),
+    )
+    scheduler.add_request(second)
+    out2 = scheduler.schedule()
+    assert out2.prefill is not None and out2.prefill.q_lens.tolist() == [8]
+    scheduler.finish_request(second)
+    assert scheduler.stats["prefix_evictions"] >= 1
+    assert scheduler.prefix_cache.num_cached_blocks == 1
+    assert scheduler.allocator.num_used_blocks == 1  # only the new cache entry remains
+    scheduler.allocator.check_invariants()

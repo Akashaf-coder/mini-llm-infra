@@ -226,8 +226,8 @@ def main(argv: list[str] | None = None) -> int:
             engine.generate([warm])
             result = _run_batch(engine, workload, tag=repeat_idx, count=args.num_requests, total=0)
             stats = result["stats"]
-            prefix_tokens = args.shared_prefix_len if mode == "on" else 0
-            effective_prompt = args.shared_prefix_len + args.suffix_len - prefix_tokens
+            reused_per_request = stats.get("prefix_tokens_reused", 0) / args.num_requests
+            effective_prompt = args.shared_prefix_len + args.suffix_len - reused_per_request
             suite.record(
                 phase="prefix_cache",
                 backend="prefix-cache-on" if mode == "on" else "prefix-cache-off",
