@@ -1,3 +1,7 @@
+> **INVALIDATED 2026-12-24.** The block pool was sized for the cached path, which
+> throttled the no-cache baseline. Do not cite the 157.5 → 16.7 ms / 378.4 → 150.5 ms
+> numbers. Corrected report: [prefix-cache-gpu-2026-12-24.md](prefix-cache-gpu-2026-12-24.md).
+
 # Prefix-cache shared-system-prompt benchmark — RTX 4090 D, 2026-12-23
 
 Clean result dirs at commit `53c18ea`, `git_dirty=false`; RTX 4090 D, driver

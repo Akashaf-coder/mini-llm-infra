@@ -70,7 +70,10 @@ def _make_engine(
 ):
     shared_prefix_tokens = shared_blocks * block_size
     per_req_blocks = -(-(suffix_len + output_len + 4) // block_size)
-    num_blocks = shared_blocks + num_requests * per_req_blocks + 4
+    # Size the pool for the no-cache baseline: every request may need its own
+    # full prompt prefix plus suffix/output blocks.  Sizing for the cached path
+    # would throttle the baseline and exaggerate the prefix-cache win.
+    num_blocks = num_requests * (shared_blocks + per_req_blocks) + 4
     cache_config = CacheConfig(
         block_size=block_size,
         num_blocks=num_blocks,

@@ -35,11 +35,14 @@
 ## Limits / next
 - Only full blocks are cached; no partial-block copy-on-write. No cross-layer
   content verification beyond hash chain.
-- Added `benchmarks/bench_prefix_cache.py` and CPU/CUDA configs. GPU 5-repeat run on
-  Qwen2-0.5B: wall 378.4 -> 150.5 ms, TTFT 157.5 -> 16.7 ms, 8 hits / 2048 reused
-  tokens per repeat. fp32 output parity passes; fp16 exact token parity mismatches
-  due to changed prefill shapes; a logits diagnostic showed max |Δlogit| 0.0137 with
-  same argmax, and fp32 token parity is exact.
+- Added `benchmarks/bench_prefix_cache.py` and CPU/CUDA configs. Corrected-pool GPU
+  runs on Qwen2-0.5B (8 requests): 256 shared tokens give TTFT 18.8 -> 16.9 ms and
+  wall 153.2 -> 151.0 ms (5 repeats); 512 shared tokens give TTFT 32.2 -> 17.7 ms and
+  wall 179.7 -> 168.0 ms (3 repeats). 8 hits / 2048 or 4096 reused tokens per repeat.
+  fp32 output parity passes; fp16 exact token parity mismatches due to changed prefill
+  shapes; logits diagnostic max |Δlogit| 0.0137 with same argmax, fp32 token parity exact.
+  **Erratum:** the first 12-23 run (157.5 -> 16.7 ms) is invalid because the benchmark
+  sized the block pool for the cached path, throttling the no-cache baseline.
 
 
-See the GPU validation report: `docs/experiments/prefix-cache-gpu-2026-12-23.md`.
+See the corrected GPU validation report: `docs/experiments/prefix-cache-gpu-2026-12-24.md`.
