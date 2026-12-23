@@ -18,18 +18,25 @@ Old dirs carry `INVALID.md`; use the `_poolfix` dirs.
 
 ## Corrected results (medians)
 
-| shared prefix | mode | wall ms | TTFT ms | hits / reused per repeat |
-|---:|---|---:|---:|---:|
-| 256 | off | 153.2 | 18.8 | 0 / 0 |
-| 256 | on | **151.0** | **16.9** | 8 / 2048 |
-| 512 | off | 179.7 | 32.2 | 0 / 0 |
-| 512 | on | **168.0** | **17.7** | 8 / 4096 |
-| 256, cache cap 8 blocks | on | 149.9 | 17.3 | 8 / 1024 |
+| shared prefix | mode | wall ms | TTFT ms | output tok/s | hits / reused per repeat |
+|---:|---|---:|---:|---:|---:|
+| 128 | off | 146.0 | 16.6 | 1752.9 | 0 / 0 |
+| 128 | on | 150.6 | 21.4 | 1700.2 | 8 / 1024 |
+| 256 | off | 152.7 | 18.8 | 1675.9 | 0 / 0 |
+| 256 | on | **151.3** | **17.0** | 1691.7 | 8 / 2048 |
+| 512 | off | 178.7 | 32.6 | 1432.3 | 0 / 0 |
+| 512 | on | **164.6** | **17.3** | 1554.9 | 8 / 4096 |
+| 256, cache cap 8 blocks | off | 152.5 | 18.6 | 1678.8 | 0 / 0 |
+| 256, cache cap 8 blocks | on | 153.1 | 17.8 | 1671.6 | 8 / 1024 |
 
-- 256-token prefix: TTFT -10%, wall -1.5% (5 repeats).
-- 512-token prefix: TTFT -45%, wall -6.5% (3 repeats).
+- 256-token prefix: TTFT -9.6%, wall -0.9% (5 repeats).
+- 512-token prefix: TTFT -46.9%, wall -7.9% (3 repeats).
+- 128-token prefix: prefix cache is **slower** (TTFT +29%, wall +3.2%): the
+  shared prefill is too short to amortize the paged-prefill path; do not enable
+  prefix caching universally.
 - Capacity-8 run only caches the first 128 tokens, so reused tokens halve and
-  TTFT improvement shrinks to ~7%; it does not show a leak or over-reuse.
+  TTFT improvement shrinks to ~4%; wall is flat/slightly worse. It does not show
+  a leak or over-reuse.
 - With output length 32, decode dominates wall time, so the large prefill saving
   does not translate into a proportional end-to-end win. Use longer outputs or
   shorter outputs to see the expected tradeoff.
@@ -37,7 +44,7 @@ Old dirs carry `INVALID.md`; use the `_poolfix` dirs.
 ## Parity
 
 The full-size **fp32** corrected-pool run (one repeat) passes exact output token
-parity: off 241.2 ms / TTFT 56.9 ms → on 196.4 ms / TTFT 25.4 ms, 8 hits and 2048
+parity: off 241.3 ms / TTFT 57.1 ms → on 195.3 ms / TTFT 25.3 ms, 8 hits and 2048
 reused tokens. fp16 exact greedy-token parity still records a mismatch over 32
 tokens; a first-token logits diagnostic found max |Δlogit| 0.0137, mean 0.00214,
 and identical argmax/top-5. This is consistent with a changed fp16 prefill reduction

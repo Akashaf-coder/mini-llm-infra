@@ -36,9 +36,10 @@
 - Only full blocks are cached; no partial-block copy-on-write. No cross-layer
   content verification beyond hash chain.
 - Added `benchmarks/bench_prefix_cache.py` and CPU/CUDA configs. Corrected-pool GPU
-  runs on Qwen2-0.5B (8 requests): 256 shared tokens give TTFT 18.8 -> 16.9 ms and
-  wall 153.2 -> 151.0 ms (5 repeats); 512 shared tokens give TTFT 32.2 -> 17.7 ms and
-  wall 179.7 -> 168.0 ms (3 repeats). 8 hits / 2048 or 4096 reused tokens per repeat.
+  runs on Qwen2-0.5B (8 requests): 256 shared tokens give TTFT 18.8 -> 17.0 ms and
+  wall 152.7 -> 151.3 ms (5 repeats); 512 shared tokens give TTFT 32.6 -> 17.3 ms and
+  wall 178.7 -> 164.6 ms (3 repeats). A 128-token prefix is slower (TTFT 16.6 ->
+  21.4 ms) — prefix cache is not universally beneficial. 8 hits / 2048 or 4096 reused tokens per repeat.
   fp32 output parity passes; fp16 exact token parity mismatches due to changed prefill
   shapes; logits diagnostic max |Δlogit| 0.0137 with same argmax, fp32 token parity exact.
   **Erratum:** the first 12-23 run (157.5 -> 16.7 ms) is invalid because the benchmark
