@@ -95,7 +95,7 @@ request queue
 
 ## 下一步
 
-### 已在本地实现、待 GPU 验证
+### 已在 GPU 上验证（2026-12-23，RTX 4090 D）
 
 新增 **opt-in fused residual-add + RMSNorm**：
 
@@ -105,7 +105,8 @@ request queue
 - CPU 自动回退到 torch 路径
 - 新增 CPU fallback parity 测试和 GPU kernel parity 测试
 - benchmark/profiler 增加 `--fused-add-rmsnorm` 开关
-- 尚未在 GPU 上运行；因此不改变当前默认结果，也不声称加速幅度
+- 2026-12-23 同机 A/B：fixed 194.4 → 191.0 ms，mixed 220.8 → 218.6 ms（约 1–2%，接近噪声）；graph GPU 2.366 → 2.357 ms/step
+- 27 个 GPU-marked 测试通过；因收益小，仍**默认关闭**
 
 ### GPU 续做顺序
 
@@ -126,3 +127,6 @@ uv run python examples/generate_tiny.py
 GPU / Qwen2 命令和完整结果见 [README](../README.md)、
 [GPU 验证报告](experiments/p0-p1-p2-gpu-validation-2026-12-21.md) 和
 [决策记录](decisions/)。
+
+
+GPU 验证细节: [fused-add-rmsnorm-gpu-2026-12-23.md](experiments/fused-add-rmsnorm-gpu-2026-12-23.md)。

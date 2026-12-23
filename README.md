@@ -171,11 +171,11 @@ tables are shared and RoPE application uses a strided Triton kernel; CUDA RMSNor
 fused `F.rms_norm`; SwiGLU (`silu(gate)*up`) is a fused Triton kernel; graph-state
 reference cycle is fixed. Final clean 5-repeat Qwen2 serving: graph fixed **188.8 ms**
 (4.89x faster than HF 924.0), mixed **215.7 ms** (4.38x faster than HF 944.1); graph
-GPU work is **2.483 ms/decode step** by CUDA-event timing. GPU tests: 26 passed at the validated commit. A local, opt-in experimental
-`ModelConfig.fused_add_rmsnorm` path (CUDA residual-add + RMSNorm Triton kernel,
-`--fused-add-rmsnorm`) now adds a 27th GPU parity test and is awaiting GPU
-validation; it is **off by default** and does not change the measured numbers. See
-the corrected report and `docs/project-introduction.md`.
+GPU work is **2.483 ms/decode step** by CUDA-event timing. GPU tests: 26 passed at the validated commit. The opt-in `ModelConfig.fused_add_rmsnorm`
+path was GPU-validated on 2026-12-23 (27 GPU tests pass): same-run fixed 194.4→191.0 ms,
+mixed 220.8→218.6 ms (~1–2%, within noise; graph GPU 2.366→2.357 ms/step). It remains
+**off by default** because the gain is small. See
+[`docs/experiments/fused-add-rmsnorm-gpu-2026-12-23.md`](docs/experiments/fused-add-rmsnorm-gpu-2026-12-23.md).
 
 ## 5. Reproduce
 

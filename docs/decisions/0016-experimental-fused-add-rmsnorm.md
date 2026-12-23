@@ -1,6 +1,6 @@
 # 0016 — experimental fused residual-add + RMSNorm (local implementation, GPU validation pending)
 
-**Status**: implemented locally 2026-12-22; disabled by default; **not GPU-validated**.
+**Status**: GPU-validated 2026-12-23; small (~1–2%) gain, within noise; **still disabled by default**.
 
 ## Context
 After the graph + SDPA prefill + fused projections + shared RoPE + CUDA RMSNorm +
@@ -32,3 +32,8 @@ post-attention RMSNorm.
 CPU suite **263 passed**; mypy/ruff clean; `bench_serving` CPU smoke with
 `--fused-add-rmsnorm` works through the torch fallback. The new GPU kernel test has not
 run on a GPU because the instance was released.
+
+
+## GPU validation (2026-12-23)
+
+Clean A/B at commit 031d1f4 on RTX 4090 D: fixed 194.4 -> 191.0 ms, mixed 220.8 -> 218.6 ms; graph GPU 2.366 -> 2.357 ms/decode step. GPU tests 27 passed. The gain is too small to enable by default; feature remains opt-in.

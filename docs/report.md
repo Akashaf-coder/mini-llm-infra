@@ -310,3 +310,8 @@ A Triton RoPE apply kernel (accepting non-contiguous q/k views) plus shared tabl
 ### P0.5f follow-up (2026-12-21)
 
 Fused Triton SwiGLU (one launch for silu*up on the fused gate/up projection) brings clean graph serving to 188.8 ms fixed / 215.7 ms mixed (5-repeat medians, commit 37de22a), 4.89x/4.38x faster than HF. Graph GPU work drops 2.764 -> 2.483 ms/decode step; GPU tests 26 passed.
+
+
+## Fused add+RMSNorm GPU validation (2026-12-23)
+
+Opt-in fused residual-add+RMSNorm passes 27 GPU tests; clean same-run A/B fixed 194.4 -> 191.0 ms, mixed 220.8 -> 218.6 ms (~1–2%, within noise; graph GPU 2.366 -> 2.357 ms/step). Still off by default. See experiments/fused-add-rmsnorm-gpu-2026-12-23.md.
